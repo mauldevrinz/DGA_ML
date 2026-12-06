@@ -989,7 +989,7 @@ fn main() -> ! {
     //   1..100   = arah "kanan" (RPWM) sebesar |power|%
     //   -100..-1 = arah "kiri"  (LPWM) sebesar |power|%
     let mut set_peltier_power = |power: i16| {
-        let power = power.clamp(-100, 100);
+        let power = power.clamp(-60, 60);
         let (left_pct, right_pct) = if power >= 0 {
             (0u16, power as u16)
         } else {
