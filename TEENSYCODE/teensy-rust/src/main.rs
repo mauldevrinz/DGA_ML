@@ -55,20 +55,6 @@ fn pwm_permille_to_turn_off(permille: u16) -> i16 {
 }
 
 // ===================================================
-// Peltier 20 kHz: IPG 150 MHz / 7500 hitungan = 20 kHz. Pompa tetap
-// memakai pwm_permille_to_turn_off (counter penuh, ~2.3 kHz).
-// Periode FlexPWM = (VAL1 - INIT + 1) = PELTIER_PWM_PERIOD hitungan.
-// ===================================================
-const PELTIER_PWM_PERIOD: i32 = 7500;
-const PELTIER_PWM_RELOAD: i16 = (i16::MIN as i32 + PELTIER_PWM_PERIOD - 1) as i16;
-
-fn peltier_permille_to_turn_off(permille: u16) -> i16 {
-    let permille = permille.min(1000) as i32;
-    let value = i16::MIN as i32 + (PELTIER_PWM_PERIOD * permille) / 1000;
-    value.clamp(i16::MIN as i32, i16::MAX as i32) as i16
-}
-
-// ===================================================
 // USB CDC serial dua-arah. Menggantikan bsp::LoggingFrontend (yang cuma
 // satu arah, Teensy -> PC) supaya firmware bisa menerima perintah dari
 // host, misalnya "SETPOINT=25.5" untuk mengubah target suhu Peltier.
@@ -593,103 +579,26 @@ fn ndir_ln_approx(x: f32) -> f32 {
 
 // ===================================================
 // FUZZY PID CONTROLLER
-// Mengikuti dokumentasi (Bagian 23, 24, 32.2 dan Lampiran B):
-//   - gain dasar dari SIMC-PID pada model orde-2 (Tabel 13)
-//   - 7x7 membership function segitiga, partition of unity
-//   - inferensi Takagi-Sugeno orde-0, t-norm product, weighted average
-//   - adaptasi gain multiplikatif: K = K0 * (1 + a * dK)
-//   - derivatif pada pengukuran (tanpa derivative kick) + filter orde-1
-//   - anti-windup: conditional integration
-// Satuan internal: arus Peltier [A]. Dikonversi ke persen daya di akhir
-// compute() dengan FPID_IMAX sebagai skala penuh (100 %).
 // ===================================================
 fn f32_min(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
 fn f32_max(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
 fn f32_clamp(v: f32, min: f32, max: f32) -> f32 { f32_min(f32_max(v, min), max) }
 
-// Gain dasar (Tabel 13, baris SIMC-PID orde-2).
-const FPID_KP0: f32 = 0.503;    // A/K
-const FPID_KI0: f32 = 0.00206;  // A/(K s)
-const FPID_KD0: f32 = 17.62;    // A s/K
-// Skala penuh aktuator (Imax pada dokumentasi, placeholder 4 A).
-const FPID_IMAX: f32 = 4.0;     // A  <=> +-100 % pada BTS7960
-// Filter derivatif D(s) = Kd s / (1 + (Td/N) s)
-const FPID_N: f32 = 8.0;
-// Kedalaman adaptasi (a_p = a_i = a_d = 0,7).
-const FPID_AP: f32 = 0.7;
-const FPID_AI: f32 = 0.7;
-const FPID_AD: f32 = 0.7;
-// Normalisasi input fuzzy (Persamaan 63, nilai dry-run).
-const FPID_KE: f32 = 2.5;       // K
-const FPID_KDE: f32 = 0.08;     // K/s
-
-// Pusat 7 segitiga: NB, NM, NS, ZO, PS, PM, PB (jarak sama, overlap 50 %).
-const MF_CENT: [f32; 7] = [-1.0, -0.6666667, -0.3333333, 0.0, 0.3333333, 0.6666667, 1.0];
-
-// Rule base (Tabel 15 / Lampiran B). Baris = e_N (NB..PB), kolom = de_N (NB..PB).
-// Entri integer k berarti singleton k/3: NB=-3, NM=-2, NS=-1, ZO=0, PS=1, PM=2, PB=3.
-const RULES_KP: [[i8; 7]; 7] = [
-    [ 3,  3,  2,  2,  1,  0,  0],
-    [ 3,  3,  2,  1,  1,  0, -1],
-    [ 2,  2,  2,  1,  0, -1, -1],
-    [ 2,  2,  1,  0, -1, -2, -2],
-    [ 1,  1,  0, -1, -1, -2, -2],
-    [ 1,  0, -1, -2, -2, -2, -3],
-    [ 0,  0, -2, -2, -2, -3, -3],
-];
-const RULES_KI: [[i8; 7]; 7] = [
-    [-3, -3, -2, -2, -1,  0,  0],
-    [-3, -3, -2, -1, -1,  0,  0],
-    [-3, -2, -1, -1,  0,  1,  1],
-    [-2, -2, -1,  0,  1,  2,  2],
-    [-2, -1,  0,  1,  1,  2,  3],
-    [ 0,  0,  1,  1,  2,  3,  3],
-    [ 0,  0,  1,  2,  2,  3,  3],
-];
-const RULES_KD: [[i8; 7]; 7] = [
-    [ 1, -1, -3, -3, -3, -2,  1],
-    [ 1, -1, -3, -2, -2, -1,  0],
-    [ 0, -1, -2, -2, -1, -1,  0],
-    [ 0, -1, -1, -1, -1, -1,  0],
-    [ 0,  0,  0,  0,  0,  0,  0],
-    [ 3,  1,  1,  1,  1,  1,  3],
-    [ 3,  2,  2,  2,  1,  1,  3],
-];
-
 struct FuzzyPid {
     kp0: f32,
     ki0: f32,
     kd0: f32,
-    // Gain yang sedang berlaku (hasil adaptasi sampel sebelumnya).
-    kp: f32,
-    ki: f32,
-    kd: f32,
-    integral: f32,       // = integral dari Ki*e*Ts, satuan A
-    dfil: f32,           // turunan suhu terfilter dy/dt [K/s]
-    y_prev: Option<f32>, // pengukuran sampel sebelumnya
+    integral: f32,
+    last_error: f32,
 }
 
 impl FuzzyPid {
     fn new(kp0: f32, ki0: f32, kd0: f32) -> Self {
         Self {
             kp0, ki0, kd0,
-            kp: kp0, ki: ki0, kd: kd0,
             integral: 0.0,
-            dfil: 0.0,
-            y_prev: None,
+            last_error: 0.0,
         }
-    }
-
-    /// Kosongkan state dinamis (integrator, filter derivatif, sampel lama).
-    /// Dipanggil saat kontrol otomatis diaktifkan kembali setelah mode manual,
-    /// supaya tidak ada integral basi atau lonjakan turunan.
-    fn reset(&mut self) {
-        self.kp = self.kp0;
-        self.ki = self.ki0;
-        self.kd = self.kd0;
-        self.integral = 0.0;
-        self.dfil = 0.0;
-        self.y_prev = None;
     }
 
     fn trimf(x: f32, a: f32, b: f32, c: f32) -> f32 {
@@ -702,81 +611,102 @@ impl FuzzyPid {
         }
     }
 
-    /// Derajat keanggotaan 7 segitiga untuk v dalam [-1, 1].
-    fn memberships(v: f32) -> [f32; 7] {
-        let v = f32_clamp(v, -1.0, 1.0);
-        let mut mu = [0.0f32; 7];
-        for i in 0..7 {
-            let a = if i > 0 { MF_CENT[i - 1] } else { -2.0 };
-            let b = MF_CENT[i];
-            let c = if i < 6 { MF_CENT[i + 1] } else { 2.0 };
-            mu[i] = Self::trimf(v, a, b, c);
+    fn compute(&mut self, setpoint: f32, current: f32, dt_s: f32) -> i16 {
+        let mut e = current - setpoint;
+        
+        // Deadband filter: Abaikan fluktuasi error sangat kecil (±0.05°C) 
+        // untuk mencegah osilasi/hunting di sekitar setpoint.
+        if e.abs() < 0.05 {
+            e = 0.0;
         }
-        mu
-    }
+        
+        let ec = if dt_s > 0.0 { (e - self.last_error) / dt_s } else { 0.0 };
 
-    /// Takagi-Sugeno orde-0, t-norm product, weighted average (Persamaan 65).
-    /// Mengembalikan (dKp, dKi, dKd) masing-masing dalam [-1, 1].
-    fn infer(e_n: f32, de_n: f32) -> (f32, f32, f32) {
-        let mu_e = Self::memberships(e_n);
-        let mu_d = Self::memberships(de_n);
-        let (mut skp, mut ski, mut skd, mut sw) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
-        for i in 0..7 {
-            for j in 0..7 {
-                let w = mu_e[i] * mu_d[j];
-                sw += w;
-                skp += w * RULES_KP[i][j] as f32;
-                ski += w * RULES_KI[i][j] as f32;
-                skd += w * RULES_KD[i][j] as f32;
+        let e_norm = f32_clamp(e / 10.0, -1.0, 1.0);
+        let ec_norm = f32_clamp(ec / 5.0, -1.0, 1.0);
+
+        let mf_nb = |x: f32| Self::trimf(x, -2.0, -1.0, -0.5);
+        let mf_ns = |x: f32| Self::trimf(x, -1.0, -0.5, 0.0);
+        let mf_z  = |x: f32| Self::trimf(x, -0.5, 0.0, 0.5);
+        let mf_ps = |x: f32| Self::trimf(x, 0.0, 0.5, 1.0);
+        let mf_pb = |x: f32| Self::trimf(x, 0.5, 1.0, 2.0);
+
+        let e_mfs = [mf_nb(e_norm), mf_ns(e_norm), mf_z(e_norm), mf_ps(e_norm), mf_pb(e_norm)];
+        let ec_mfs = [mf_nb(ec_norm), mf_ns(ec_norm), mf_z(ec_norm), mf_ps(ec_norm), mf_pb(ec_norm)];
+
+        let rules_kp = [
+            [ 1.0,  1.0,  1.0,  0.5,  0.0],
+            [ 1.0,  0.5,  0.5,  0.0, -0.5],
+            [ 0.5,  0.0,  0.0,  0.0, -0.5],
+            [-0.5,  0.0,  0.5,  0.5,  1.0],
+            [ 0.0,  0.5,  1.0,  1.0,  1.0],
+        ];
+
+        let rules_ki = [
+            [-1.0, -0.5,  0.0, -0.5, -1.0],
+            [-0.5,  0.0,  0.5,  0.0, -0.5],
+            [ 0.0,  0.5,  1.0,  0.5,  0.0],
+            [-0.5,  0.0,  0.5,  0.0, -0.5],
+            [-1.0, -0.5,  0.0, -0.5, -1.0],
+        ];
+
+        let rules_kd = [
+            [ 1.0,  0.5,  0.0,  0.5,  1.0],
+            [ 0.5,  0.0, -0.5,  0.0,  0.5],
+            [ 0.0, -0.5, -1.0, -0.5,  0.0],
+            [ 0.5,  0.0, -0.5,  0.0,  0.5],
+            [ 1.0,  0.5,  0.0,  0.5,  1.0],
+        ];
+
+        let mut num_kp = 0.0;
+        let mut num_ki = 0.0;
+        let mut num_kd = 0.0;
+        let mut den = 0.0;
+
+        for i in 0..5 {
+            for j in 0..5 {
+                let weight = f32_min(e_mfs[i], ec_mfs[j]);
+                den += weight;
+                num_kp += weight * rules_kp[i][j];
+                num_ki += weight * rules_ki[i][j];
+                num_kd += weight * rules_kd[i][j];
             }
         }
-        if sw < 1e-9 {
-            return (0.0, 0.0, 0.0);
-        }
-        (skp / (3.0 * sw), ski / (3.0 * sw), skd / (3.0 * sw))
-    }
 
-    /// Satu langkah kontrol. `y` = suhu terukur, `ts` = periode sampel [s].
-    /// Mengembalikan daya Peltier dalam persen (-100..=100):
-    /// positif = COOL, negatif = HEAT.
-    fn compute(&mut self, setpoint: f32, y: f32, ts: f32) -> i16 {
-        let ts = if ts > 0.0 { ts } else { 1.0 };
-
-        // e = Tset - y (konvensi dokumentasi); plant bergain negatif,
-        // maka hukum kontrol memakai inversi tanda eksplisit.
-        let e = setpoint - y;
-
-        // Derivatif pada pengukuran, terfilter: Tf = Kd / (N Kp).
-        let dy = match self.y_prev {
-            Some(p) => (y - p) / ts,
-            None => 0.0,
-        };
-        let tf = f32_max(self.kd / f32_max(self.kp, 1e-9) / FPID_N, ts);
-        self.dfil += (ts / tf) * (dy - self.dfil);
-        self.y_prev = Some(y);
-
-        // Lapisan fuzzy: laju error = -dy/dt.
-        let e_n = f32_clamp(e / FPID_KE, -1.0, 1.0);
-        let de_n = f32_clamp(-self.dfil / FPID_KDE, -1.0, 1.0);
-        let (dkp, dki, dkd) = Self::infer(e_n, de_n);
-        self.kp = f32_max(self.kp0 * (1.0 + FPID_AP * dkp), 0.0);
-        self.ki = f32_max(self.ki0 * (1.0 + FPID_AI * dki), 0.0);
-        self.kd = f32_max(self.kd0 * (1.0 + FPID_AD * dkd), 0.0);
-
-        // u = -(Kp e + I - Kd dy/dt), disaturasi ke +-Imax.
-        // (Dokumentasi memakai [0, Imax] untuk drive unipolar; BTS7960 di sini
-        //  bipolar, jadi batas bawah -Imax.)
-        let u_raw = -(self.kp * e + self.integral - self.kd * self.dfil);
-        let u = f32_clamp(u_raw, -FPID_IMAX, FPID_IMAX);
-
-        // Anti-windup: conditional integration. Integrator dibekukan bila
-        // output tersaturasi dan error akan mendorongnya lebih jauh.
-        if u == u_raw || (u_raw - u) * (-e) < 0.0 {
-            self.integral += self.ki * e * ts;
+        let (mut dkp, mut dki, mut dkd) = (0.0, 0.0, 0.0);
+        if den > 0.0 {
+            dkp = num_kp / den;
+            dki = num_ki / den;
+            dkd = num_kd / den;
         }
 
-        let pct = u / FPID_IMAX * 100.0;
-        (if pct >= 0.0 { pct + 0.5 } else { pct - 0.5 }) as i16
+        let kp = f32_max(self.kp0 + dkp * 5.0, 0.0);
+        let ki = f32_max(self.ki0 + dki * 0.5, 0.0);
+        let kd = f32_max(self.kd0 + dkd * 1.0, 0.0);
+
+        let p_term = kp * e;
+        let d_term = kd * ec;
+        
+        // Anti-windup (Conditional Integration):
+        // Hanya tambahkan integral jika tidak memperparah saturasi output.
+        let trial_integral = self.integral + (e * dt_s);
+        let trial_output = (p_term + ki * trial_integral + d_term) * 10.0;
+        
+        if trial_output > 100.0 && e > 0.0 {
+            // Saturated cooling, don't wind up positively
+        } else if trial_output < -100.0 && e < 0.0 {
+            // Saturated heating, don't wind up negatively
+        } else {
+            self.integral = trial_integral;
+        }
+
+        // Limit absolut integral untuk safety (range dikurangi agar tidak kebablasan)
+        self.integral = f32_clamp(self.integral, -20.0, 20.0);
+
+        let output = p_term + ki * self.integral + d_term;
+        self.last_error = e;
+
+        f32_clamp(output * 10.0, -100.0, 100.0) as i16
     }
 }
 
@@ -956,7 +886,7 @@ fn main() -> ! {
     let (mut pwm2, (_pwm2_sm0, _pwm2_sm1, mut pwm2_sm2, _pwm2_sm3)) = flexpwm2;
 
     // Konfigurasi submodule: clock IPG (150 MHz) tanpa prescaler, counter
-    // dijalankan 7500 hitungan (20 kHz) khusus Peltier, channel A/B
+    // dijalankan penuh dari i16::MIN..i16::MAX (~2.3 kHz), channel A/B
     // independen (bukan pasangan komplementer).
     pwm1_sm3.set_clock_select(flexpwm::ClockSelect::Ipg);
     pwm1_sm3.set_prescaler(flexpwm::Prescaler::Prescaler1);
@@ -964,7 +894,7 @@ fn main() -> ! {
     pwm1_sm3.set_load_mode(flexpwm::LoadMode::reload_full());
     pwm1_sm3.set_load_frequency(1);
     pwm1_sm3.set_initial_count(&pwm1, i16::MIN);
-    pwm1_sm3.set_value(flexpwm::FULL_RELOAD_VALUE_REGISTER, PELTIER_PWM_RELOAD);
+    pwm1_sm3.set_value(flexpwm::FULL_RELOAD_VALUE_REGISTER, i16::MAX);
 
     pwm2_sm2.set_clock_select(flexpwm::ClockSelect::Ipg);
     pwm2_sm2.set_prescaler(flexpwm::Prescaler::Prescaler1);
@@ -972,7 +902,7 @@ fn main() -> ! {
     pwm2_sm2.set_load_mode(flexpwm::LoadMode::reload_full());
     pwm2_sm2.set_load_frequency(1);
     pwm2_sm2.set_initial_count(&pwm2, i16::MIN);
-    pwm2_sm2.set_value(flexpwm::FULL_RELOAD_VALUE_REGISTER, PELTIER_PWM_RELOAD);
+    pwm2_sm2.set_value(flexpwm::FULL_RELOAD_VALUE_REGISTER, i16::MAX);
 
     let lpwm_out = flexpwm::Output::new_b(pins.p7);
     let rpwm_out = flexpwm::Output::new_a(pins.p6);
@@ -989,7 +919,7 @@ fn main() -> ! {
     //   1..100   = arah "kanan" (RPWM) sebesar |power|%
     //   -100..-1 = arah "kiri"  (LPWM) sebesar |power|%
     let mut set_peltier_power = |power: i16| {
-        let power = power.clamp(-60, 60);
+        let power = power.clamp(-100, 100);
         let (left_pct, right_pct) = if power >= 0 {
             (0u16, power as u16)
         } else {
@@ -1010,7 +940,7 @@ fn main() -> ! {
             if left_pct == 0 {
                 lpwm_out.set_output_enable(&mut pwm1, false);
             } else {
-                lpwm_out.set_turn_off(&pwm1_sm3, peltier_permille_to_turn_off(left_pct * 10));
+                lpwm_out.set_turn_off(&pwm1_sm3, pwm_permille_to_turn_off(left_pct * 10));
                 pwm1_sm3.set_load_ok(&mut pwm1);
                 lpwm_out.set_output_enable(&mut pwm1, true);
             }
@@ -1018,7 +948,7 @@ fn main() -> ! {
             if right_pct == 0 {
                 rpwm_out.set_output_enable(&mut pwm2, false);
             } else {
-                rpwm_out.set_turn_off(&pwm2_sm2, peltier_permille_to_turn_off(right_pct * 10));
+                rpwm_out.set_turn_off(&pwm2_sm2, pwm_permille_to_turn_off(right_pct * 10));
                 pwm2_sm2.set_load_ok(&mut pwm2);
                 rpwm_out.set_output_enable(&mut pwm2, true);
             }
@@ -1030,22 +960,22 @@ fn main() -> ! {
     set_peltier_power(0);
 
     // ===================================================
-    // KONTROL PELTIER - Fuzzy-PID (lihat struct FuzzyPid) berbasis suhu
-    // chamber, periode sampel Ts = 1 s.
-    //   output compute() > 0  -> COOL (polaritas "kanan"/RPWM)
-    //   output compute() < 0  -> HEAT (polaritas "kiri"/LPWM)
+    // KONTROL PELTIER - bang-bang + hysteresis berbasis suhu chamber (SHT30)
+    //   suhu > setpoint + hysteresis  -> mode COOL (polaritas "kanan"/RPWM,
+    //                                    power positif)
+    //   suhu < setpoint - hysteresis  -> mode HEAT (polaritas "kiri"/LPWM,
+    //                                    power negatif)
+    //   di antara keduanya            -> pertahankan mode sebelumnya
+    //                                    (anti-chattering)
     //
     // Polaritas ini sudah dikonfirmasi terbalik dari asumsi awal (RPWM
     // ternyata mendinginkan, LPWM ternyata memanaskan) - kalau nanti
     // wiring Peltier ke OUT1/OUT2 BTS7960 diganti, cukup tukar lagi tanda
-    // output di set_peltier_power, tidak perlu ubah logika kontrolnya.
+    // kedua konstanta power di bawah, tidak perlu ubah logika suhunya.
     // ===================================================
     let mut setpoint_c: f32 = 25.0;
     #[allow(unused_assignments)]
-    let mut fuzzy_pid = FuzzyPid::new(FPID_KP0, FPID_KI0, FPID_KD0);
-    // true selama controller otomatis berjalan terus-menerus; false saat mode
-    // manual / setpoint <= 0, supaya state di-reset ketika kembali aktif.
-    let mut fuzzy_active: bool = false;
+    let mut fuzzy_pid = FuzzyPid::new(5.0, 0.5, 1.0);
 
     let mut phase_mode: &str = "OFF";
     let mut cycle_number: u16 = 0;
@@ -1519,18 +1449,15 @@ fn main() -> ! {
             if manual_pwr_mode {
                 set_peltier_power(manual_pwr_val);
                 peltier_mode = "MANUAL";
-                fuzzy_active = false;
             } else if setpoint_c > 0.0 {
-                if !fuzzy_active {
-                    fuzzy_pid.reset();
-                    fuzzy_active = true;
-                }
                 let pwr = fuzzy_pid.compute(setpoint_c, sht30_temp, 1.0);
                 set_peltier_power(pwr);
                 peltier_mode = if pwr > 0 { "COOL" } else if pwr < 0 { "HEAT" } else { "IDLE" };
+                if pwr > 0 {
+                } else if pwr < 0 {
+                }
             } else {
                 set_peltier_power(0);
-                fuzzy_active = false;
             }
 
             // SHT31 read (bus i2c1, pin 16/17)
