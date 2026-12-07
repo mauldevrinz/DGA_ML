@@ -46,33 +46,11 @@ where
 // compare "turn off" untuk FlexPWM. Counter submodule dijalankan penuh dari
 // i16::MIN sampai i16::MAX (lihat init di main), dan pulsa PWM aktif mulai
 // dari i16::MIN (turn_on tetap) sampai nilai balikan fungsi ini (turn_off).
-// Fungsi ini dipakai POMPA (PWM ~2.3 kHz, tidak diubah).
 // ===================================================
 fn pwm_permille_to_turn_off(permille: u16) -> i16 {
     let permille = permille.min(1000) as i32;
     let span = u16::MAX as i32 + 1; // 65536, lebar penuh counter i16
     let value = i16::MIN as i32 + (span * permille) / 1000;
-    value.clamp(i16::MIN as i32, i16::MAX as i32) as i16
-}
-
-// ===================================================
-// Peltier 15 kHz: IPG 150 MHz / 10000 hitungan = 15 kHz.
-// Periode FlexPWM = (VAL1 - INIT + 1) = PELTIER_PWM_PERIOD hitungan.
-// Fungsi konversi khusus Peltier, pompa tetap memakai
-// pwm_permille_to_turn_off di atas.
-// ===================================================
-const PELTIER_PWM_PERIOD: i32 = 10000;
-const PELTIER_PWM_RELOAD: i16 = (i16::MIN as i32 + PELTIER_PWM_PERIOD - 1) as i16;
-
-// Batas daya Peltier 24 V (persen duty), dipakai DI DALAM FuzzyPid::compute
-// (anti-windup + clamp output) DAN di set_peltier_power (pagar terakhir untuk
-// PWR= manual dan SAFETY_COOL/HEAT). Naikkan pelan-pelan (70 -> 75 -> 80)
-// selama suhu sisi panas masih stabil. Ubah angka ini saja kalau mau ganti batas.
-const PELTIER_MAX_PCT: i16 = 70;
-
-fn peltier_permille_to_turn_off(permille: u16) -> i16 {
-    let permille = permille.min(1000) as i32;
-    let value = i16::MIN as i32 + (PELTIER_PWM_PERIOD * permille) / 1000;
     value.clamp(i16::MIN as i32, i16::MAX as i32) as i16
 }
 
@@ -714,10 +692,9 @@ impl FuzzyPid {
         let trial_integral = self.integral + (e * dt_s);
         let trial_output = (p_term + ki * trial_integral + d_term) * 10.0;
         
-        let max_pct = PELTIER_MAX_PCT as f32;
-        if trial_output > max_pct && e > 0.0 {
+        if trial_output > 100.0 && e > 0.0 {
             // Saturated cooling, don't wind up positively
-        } else if trial_output < -max_pct && e < 0.0 {
+        } else if trial_output < -100.0 && e < 0.0 {
             // Saturated heating, don't wind up negatively
         } else {
             self.integral = trial_integral;
@@ -729,7 +706,7 @@ impl FuzzyPid {
         let output = p_term + ki * self.integral + d_term;
         self.last_error = e;
 
-        f32_clamp(output * 10.0, -max_pct, max_pct) as i16
+        f32_clamp(output * 10.0, -100.0, 100.0) as i16
     }
 }
 
@@ -909,7 +886,7 @@ fn main() -> ! {
     let (mut pwm2, (_pwm2_sm0, _pwm2_sm1, mut pwm2_sm2, _pwm2_sm3)) = flexpwm2;
 
     // Konfigurasi submodule: clock IPG (150 MHz) tanpa prescaler, counter
-    // dijalankan 10000 hitungan (15 kHz) khusus Peltier, channel A/B
+    // dijalankan penuh dari i16::MIN..i16::MAX (~2.3 kHz), channel A/B
     // independen (bukan pasangan komplementer).
     pwm1_sm3.set_clock_select(flexpwm::ClockSelect::Ipg);
     pwm1_sm3.set_prescaler(flexpwm::Prescaler::Prescaler1);
@@ -917,7 +894,7 @@ fn main() -> ! {
     pwm1_sm3.set_load_mode(flexpwm::LoadMode::reload_full());
     pwm1_sm3.set_load_frequency(1);
     pwm1_sm3.set_initial_count(&pwm1, i16::MIN);
-    pwm1_sm3.set_value(flexpwm::FULL_RELOAD_VALUE_REGISTER, PELTIER_PWM_RELOAD);
+    pwm1_sm3.set_value(flexpwm::FULL_RELOAD_VALUE_REGISTER, i16::MAX);
 
     pwm2_sm2.set_clock_select(flexpwm::ClockSelect::Ipg);
     pwm2_sm2.set_prescaler(flexpwm::Prescaler::Prescaler1);
@@ -925,7 +902,7 @@ fn main() -> ! {
     pwm2_sm2.set_load_mode(flexpwm::LoadMode::reload_full());
     pwm2_sm2.set_load_frequency(1);
     pwm2_sm2.set_initial_count(&pwm2, i16::MIN);
-    pwm2_sm2.set_value(flexpwm::FULL_RELOAD_VALUE_REGISTER, PELTIER_PWM_RELOAD);
+    pwm2_sm2.set_value(flexpwm::FULL_RELOAD_VALUE_REGISTER, i16::MAX);
 
     let lpwm_out = flexpwm::Output::new_b(pins.p7);
     let rpwm_out = flexpwm::Output::new_a(pins.p6);
@@ -937,14 +914,12 @@ fn main() -> ! {
     pwm1_sm3.set_running(&mut pwm1, true);
     pwm2_sm2.set_running(&mut pwm2, true);
 
-    // set_peltier_power(power): power dalam persen, SELALU dibatasi
-    // -PELTIER_MAX_PCT..=PELTIER_MAX_PCT, apa pun sumbernya (PID, PWR= manual,
-    // SAFETY_COOL/HEAT). PID juga membatasi di dalam compute() untuk anti-windup.
+    // set_peltier_power(power): power dalam persen -100..=100.
     //   0        = Peltier mati (LPWM & RPWM off)
-    //   1..MAX   = arah "kanan" (RPWM) sebesar |power|%
-    //   -MAX..-1 = arah "kiri"  (LPWM) sebesar |power|%
+    //   1..100   = arah "kanan" (RPWM) sebesar |power|%
+    //   -100..-1 = arah "kiri"  (LPWM) sebesar |power|%
     let mut set_peltier_power = |power: i16| {
-        let power = power.clamp(-PELTIER_MAX_PCT, PELTIER_MAX_PCT);
+        let power = power.clamp(-100, 100);
         let (left_pct, right_pct) = if power >= 0 {
             (0u16, power as u16)
         } else {
@@ -965,7 +940,7 @@ fn main() -> ! {
             if left_pct == 0 {
                 lpwm_out.set_output_enable(&mut pwm1, false);
             } else {
-                lpwm_out.set_turn_off(&pwm1_sm3, peltier_permille_to_turn_off(left_pct * 10));
+                lpwm_out.set_turn_off(&pwm1_sm3, pwm_permille_to_turn_off(left_pct * 10));
                 pwm1_sm3.set_load_ok(&mut pwm1);
                 lpwm_out.set_output_enable(&mut pwm1, true);
             }
@@ -973,7 +948,7 @@ fn main() -> ! {
             if right_pct == 0 {
                 rpwm_out.set_output_enable(&mut pwm2, false);
             } else {
-                rpwm_out.set_turn_off(&pwm2_sm2, peltier_permille_to_turn_off(right_pct * 10));
+                rpwm_out.set_turn_off(&pwm2_sm2, pwm_permille_to_turn_off(right_pct * 10));
                 pwm2_sm2.set_load_ok(&mut pwm2);
                 rpwm_out.set_output_enable(&mut pwm2, true);
             }
@@ -1510,12 +1485,12 @@ fn main() -> ! {
             // SAFETY LOGIC (Datasheet Limits: Min -10C, Max 50C)
             // Margin -> Min Safe: 5.0C, Max Safe: 45.0C
             if sht31_temp >= 45.0 || sht30_temp >= 45.0 {
-                set_peltier_power(100); // Paksa pendinginan (tetap dibatasi PELTIER_MAX_PCT)
+                set_peltier_power(100); // Paksa pendinginan penuh
                 peltier_mode = "SAFETY_COOL";
                 let _ = p15.set_high(); // Fan ON
                 usb_println!("SAFETY: OVERHEAT! Forcing COOL.");
             } else if sht31_temp <= 5.0 || sht30_temp <= 5.0 {
-                set_peltier_power(-100); // Paksa pemanasan (tetap dibatasi PELTIER_MAX_PCT)
+                set_peltier_power(-100); // Paksa pemanasan penuh
                 peltier_mode = "SAFETY_HEAT";
                 let _ = p15.set_high(); // Fan ON
                 usb_println!("SAFETY: FREEZING! Forcing HEAT.");
