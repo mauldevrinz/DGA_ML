@@ -68,10 +68,14 @@ const PELTIER_PWM_RELOAD: i16 = (i16::MIN as i32 + PELTIER_PWM_PERIOD - 1) as i1
 
 // Batas daya Peltier 24 V (persen duty), dipakai DI DALAM FuzzyPid::compute
 // (anti-windup + clamp output) DAN di set_peltier_power (pagar terakhir untuk
-// PWR= manual dan SAFETY_COOL/HEAT). Naikkan pelan-pelan (70 -> 75 -> 80)
-// selama suhu sisi panas masih stabil. Ubah angka ini saja kalau mau ganti batas.
-// 100 = tanpa batas (SAMA seperti program asli). Turunkan hanya kalau sisi panas kewalahan.
-const PELTIER_MAX_PCT: i16 = 100;
+// PWR= manual dan SAFETY_COOL/HEAT). Ubah angka ini saja kalau mau ganti batas.
+// 50% di 24 V = tegangan rata-rata setara 12 V (kondisi yang dulu masih sanggup
+// ditangani heatsink). Naikkan 5% per langkah HANYA kalau heatsink masih hangat
+// (bukan panas) setelah 30 menit jalan.
+const PELTIER_MAX_PCT: i16 = 50;
+// Kenaikan daya maksimum per pemanggilan set_peltier_power (~1 s per siklus loop):
+// daya naik bertahap supaya panas tidak menumpuk mendadak di sisi panas.
+const PELTIER_RAMP_STEP: i16 = 5;
 
 fn peltier_permille_to_turn_off(permille: u16) -> i16 {
     let permille = permille.min(1000) as i32;
@@ -946,8 +950,23 @@ fn main() -> ! {
     //   0        = Peltier mati (LPWM & RPWM off)
     //   1..MAX   = arah "kanan" (RPWM) sebesar |power|%
     //   -MAX..-1 = arah "kiri"  (LPWM) sebesar |power|%
+    let mut peltier_last: i16 = 0;
     let mut set_peltier_power = |power: i16| {
-        let power = power.clamp(-PELTIER_MAX_PCT, PELTIER_MAX_PCT);
+        let mut power = power.clamp(-PELTIER_MAX_PCT, PELTIER_MAX_PCT);
+        // Ramp: kenaikan |power| dibatasi PELTIER_RAMP_STEP per pemanggilan.
+        // Penurunan dan mati (0) langsung. Balik arah selalu lewat 0 dulu.
+        if power != 0 {
+            if peltier_last != 0 && (power > 0) != (peltier_last > 0) {
+                power = 0;
+            } else {
+                let sign: i16 = if power > 0 { 1 } else { -1 };
+                let limit = peltier_last.abs() + PELTIER_RAMP_STEP;
+                if power.abs() > limit {
+                    power = sign * limit;
+                }
+            }
+        }
+        peltier_last = power;
         let (left_pct, right_pct) = if power >= 0 {
             (0u16, power as u16)
         } else {
