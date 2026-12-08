@@ -56,9 +56,12 @@ fn pwm_permille_to_turn_off(permille: u16) -> i16 {
 
 // ===================================================
 // Peltier: PWM, batas daya, dan ramp. Semua pengaturan Peltier ada di sini.
-//   - Frekuensi PWM = 150 MHz / PELTIER_PWM_PERIOD. 10000 = 15 kHz (ripple arus
-//     kecil, di atas batas dengar, di bawah batas BTS7960 ~25 kHz). Pompa tetap
-//     memakai pwm_permille_to_turn_off (~2.3 kHz), tidak diubah.
+//   - Frekuensi PWM = 150 MHz / PELTIER_PWM_PERIOD. 10000 = 15 kHz (di atas batas
+//     dengar, di bawah batas BTS7960 ~25 kHz); 65536 = ~2.3 kHz (seperti program
+//     asli). CATATAN: tanpa filter LC di output, frekuensi TIDAK mengurangi ripple
+//     arus Peltier (2.3 kHz dan 15 kHz sama saja); frekuensi hanya mengubah bunyi
+//     dan rugi switching. Di duty 100% tidak ada PWM sehingga tidak ada ripple.
+//     Pompa tetap memakai pwm_permille_to_turn_off (~2.3 kHz), tidak diubah.
 //   - PELTIER_MAX_PCT dipakai DI DALAM FuzzyPid::compute (supaya anti-windup
 //     tahu batasnya) DAN di set_peltier_power (pagar terakhir untuk PWR= manual
 //     dan SAFETY_COOL/HEAT). Sekarang 100% (tanpa batas, seperti program asli)
