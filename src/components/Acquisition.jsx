@@ -149,7 +149,9 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
   
   // Session / Recording states
   const [sessionName, setSessionName] = useLocalStorage('dga_sessionName', '');
-  const [faultLabel, setFaultLabel] = useLocalStorage('dga_faultLabel', 'Baseline');
+  const VALID_FAULT_LABELS = ['AIR', 'C2H2', 'C2H4', 'CH4', 'H2', 'N', 'T1', 'D1'];
+  const [rawFaultLabel, setFaultLabel] = useLocalStorage('dga_faultLabel', 'AIR');
+  const faultLabel = VALID_FAULT_LABELS.includes(rawFaultLabel) ? rawFaultLabel : 'AIR';
   const [isRecording, setIsRecording] = useState(false);
   const [recordingStartTime, setRecordingStartTime] = useState(null);
   const [recordingElapsed, setRecordingElapsed] = useState(0);
@@ -185,6 +187,11 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
 
   // ===== SYSTEM PHASE SETTINGS POPUP =====
   const [showSystemPopup, setShowSystemPopup] = useState(false);
+  const [showFastTrackPopup, setShowFastTrackPopup] = useState(false);
+  const fastTrackActiveRef = useRef(false);
+  const lastRecordedCycleRef = useRef(0);
+  const handleSaveDataRef = useRef(null);
+  const downloadSingleCycleRef = useRef(null);
   const [idleDuration, setIdleDuration] = useLocalStorage('dga_idleDuration', 2);   // minutes
   const [injectDuration, setInjectDuration] = useLocalStorage('dga_injectDuration', 5); // minutes
   const [purgeDuration, setPurgeDuration] = useLocalStorage('dga_purgeDuration', 4);  // minutes
@@ -329,15 +336,32 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
           try {
             const json = JSON.parse(line);
             if (json.type === 'SYSTEM_PHASE') {
-              currentCycleIndexRef.current = Math.max(0, Number(json.cycle) - 1);
+              const nextCycle = json.record === false ? 0 : Number(json.cycle);
+              if (fastTrackActiveRef.current && lastRecordedCycleRef.current >= 1 && (json.record === false || nextCycle !== lastRecordedCycleRef.current)) {
+                downloadSingleCycleRef.current?.(lastRecordedCycleRef.current);
+              }
+              lastRecordedCycleRef.current = nextCycle;
+
+              if (json.record === false) {
+                recordingRef.current = false;
+              } else {
+                if (systemRunningRef.current) {
+                  recordingRef.current = true;
+                }
+                currentCycleIndexRef.current = Math.max(0, Number(json.cycle) - 1);
+              }
               phaseStartTimeRef.current = Date.now();
               phaseDurationRef.current = Number(json.duration_sec) || 0;
-              setCurrentPhase(json.phase || '');
+              setCurrentPhase(json.record === false ? `${json.phase || 'PURGE'} (Transition)` : (json.phase || ''));
               setPhaseTimeLeft(phaseDurationRef.current);
               setPhaseReady(true);
               return;
             }
             if (json.type === 'SYSTEM_COMPLETE' || json.type === 'SYSTEM_STOPPED') {
+              const wasFastTrack = fastTrackActiveRef.current;
+              const finalCycle = lastRecordedCycleRef.current;
+              fastTrackActiveRef.current = false;
+              lastRecordedCycleRef.current = 0;
               systemRunningRef.current = false;
               setSystemRunning(false);
               setPhaseReady(false);
@@ -348,7 +372,13 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
               setRecordingStartTime(null);
               setCompletedCycleCount(cycleDataRef.current.filter(rows => rows.length > 0).length);
               localStorage.setItem('dga_acquisition_active', 'false');
-              setShowSavePopup(true);
+              if (json.type === 'SYSTEM_COMPLETE' && wasFastTrack) {
+                if (finalCycle >= 1) {
+                  downloadSingleCycleRef.current?.(finalCycle);
+                }
+              } else {
+                setShowSavePopup(true);
+              }
               return;
             }
             if (json.type === 'SYSTEM_ERROR') {
@@ -362,6 +392,8 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
               setRecordingStartTime(null);
               setCompletedCycleCount(cycleDataRef.current.filter(rows => rows.length > 0).length);
               localStorage.setItem('dga_acquisition_active', 'false');
+              fastTrackActiveRef.current = false;
+              lastRecordedCycleRef.current = 0;
               setSafetyWarning(json.message || 'The backend could not continue the system plan.');
               setShowSavePopup(true);
               return;
@@ -751,8 +783,92 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
     }
   }, [idleDuration, injectDuration, purgeDuration, pump1Pwm, cycleCount, dataHistory]);
 
+  // --- Start Fast Track (PWM 20, 50, 70, 100 × 10 cycles each, 5 min transition purge, auto-download) ---
+  const handleStartFastTrack = useCallback(() => {
+    const pwmSetpoints = [20, 50, 70, 100];
+    const cyclesPerSetpoint = 10;
+    const transitionPurgeSec = 5 * 60;
+    const totalCycles = pwmSetpoints.length * cyclesPerSetpoint; // 40 cycles
+
+    const phases = [];
+    let cycleNum = 0;
+    pwmSetpoints.forEach((pwm, spIdx) => {
+      for (let c = 0; c < cyclesPerSetpoint; c += 1) {
+        cycleNum += 1;
+        if (idleDuration > 0) {
+          phases.push({ phase: 'IDLE', duration_sec: idleDuration * 60, cycle: cycleNum, pump_pwm: pwm, record: true });
+        }
+        if (injectDuration > 0) {
+          phases.push({ phase: 'INJECT', duration_sec: injectDuration * 60, cycle: cycleNum, pump_pwm: pwm, record: true });
+        }
+        if (purgeDuration > 0) {
+          phases.push({ phase: 'PURGE', duration_sec: purgeDuration * 60, cycle: cycleNum, pump_pwm: pwm, record: true });
+        }
+      }
+      if (spIdx < pwmSetpoints.length - 1) {
+        phases.push({ phase: 'PURGE', duration_sec: transitionPurgeSec, cycle: 0, pump_pwm: pwm, record: false });
+      }
+    });
+
+    if (phases.length === 0) {
+      alert('All phase durations are 0. Please set at least one phase duration in System Phase Settings.');
+      return;
+    }
+
+    setShowFastTrackPopup(false);
+    setShowSystemPopup(false);
+
+    const currentLatest = dataHistory.length > 0 ? dataHistory[dataHistory.length - 1] : null;
+    const newBaselines = {};
+    if (currentLatest) {
+      GAS_SENSORS.slice(0, 14).forEach((_, i) => {
+        newBaselines[`mos${i}`] = currentLatest[`mos${i}`] || 1;
+      });
+    }
+    setBaselines(newBaselines);
+
+    sessionDataRef.current = [];
+    cycleDataRef.current = Array.from({ length: totalCycles }, () => []);
+    currentCycleIndexRef.current = 0;
+    setCompletedCycleCount(0);
+    frameDiagnosticsRef.current = { lastSequence: null, missing: 0, malformed: 0, nonNumeric: 0, malformedLengths: {}, duplicates: 0, resets: 0 };
+    setFrameDiagnostics({ missing: 0, malformed: 0, nonNumeric: 0, malformedLengths: {}, duplicates: 0, resets: 0 });
+    setSessionData([]);
+    setRecordingStartTime(Date.now());
+    setRecordingElapsed(0);
+    setIsRecording(true);
+    recordingRef.current = true;
+    fastTrackActiveRef.current = true;
+
+    try {
+      const socket = serialPortRef.current;
+      if (!socket || socket.readyState !== WebSocket.OPEN) {
+        throw new Error('The backend connection is not open. Reconnect the stream and try again.');
+      }
+      socket.send(JSON.stringify({
+        type: 'START_SYSTEM_PLAN',
+        pump_pwm: pwmSetpoints[0],
+        phases,
+      }));
+      systemRunningRef.current = true;
+      setSystemRunning(true);
+      localStorage.setItem('dga_acquisition_active', 'true');
+    } catch (error) {
+      fastTrackActiveRef.current = false;
+      systemRunningRef.current = false;
+      setSystemRunning(false);
+      setPhaseReady(false);
+      setIsRecording(false);
+      recordingRef.current = false;
+      setRecordingStartTime(null);
+      localStorage.setItem('dga_acquisition_active', 'false');
+      setSafetyWarning(error.message || 'Could not start Fast Track.');
+      setShowSavePopup(true);
+    }
+  }, [idleDuration, injectDuration, purgeDuration, dataHistory]);
+
   // --- Save Data as CSV ---
-  const handleSaveData = useCallback(() => {
+  const handleSaveData = useCallback((isFastTrack = false) => {
     const cycles = cycleDataRef.current
       .map((rows, index) => ({ rows, cycleNumber: index + 1 }))
       .filter(cycle => cycle.rows.length > 0);
@@ -795,8 +911,14 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
           (point.ndir_baseline_ready ?? '').toString(), (point.flow_inlet ?? '').toString(),
         ].join(','));
       }
+      const pwmSetpoints = [20, 50, 70, 100];
+      const spPwm = isFastTrack ? pwmSetpoints[Math.floor((cycleNumber - 1) / 10)] : null;
+      const spCycle = isFastTrack ? ((cycleNumber - 1) % 10) + 1 : cycleNumber;
+      const fileName = isFastTrack && spPwm !== undefined
+        ? `DGA_${safeName}_${faultLabel}_pwm${spPwm}_cycle_${String(spCycle).padStart(2, '0')}_${timestamp}.csv`
+        : `DGA_${safeName}_${faultLabel}_cycle_${String(cycleNumber).padStart(2, '0')}_${timestamp}.csv`;
       return {
-        name: `DGA_${safeName}_${faultLabel}_cycle_${String(cycleNumber).padStart(2, '0')}_${timestamp}.csv`,
+        name: fileName,
         content: csvRows.join('\n'),
       };
     });
@@ -817,6 +939,65 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
     const s = (secs % 60).toString().padStart(2, '0');
     return `${m}:${s}`;
   };
+
+  handleSaveDataRef.current = handleSaveData;
+
+  const downloadSingleCycleCsv = useCallback((cycleNumber) => {
+    const rows = cycleDataRef.current[cycleNumber - 1];
+    if (!rows || rows.length === 0) return;
+
+    const sensorHeaders = GAS_SENSORS.map((_, i) => `mos${i}_mV`);
+    const headers = [
+      'timestamp', ...sensorHeaders,
+      'temp_0_C', 'temp_1_C', 'humidity_0_pct', 'humidity_1_pct',
+      'ina226_1_vbus_V', 'ina226_1_current_mA', 'ina226_1_power_W',
+      'ina226_2_vbus_V', 'ina226_2_current_mA', 'ina226_2_power_W',
+      'kria_vbus_V', 'kria_current_mA', 'kria_power_W',
+      'setpoint_C', 'peltier_mode',
+      'ndir_ratio', 'ndir_baseline', 'ndir_response_pct', 'ndir_absorbance_au',
+      'ndir_valid', 'ndir_baseline_ready',
+      'flow_inlet'
+    ];
+    const csvRows = [headers.join(',')];
+    for (const point of rows) {
+      csvRows.push([
+        point.time ?? '',
+        ...GAS_SENSORS.map((_, i) => (point[`mos${i}`] ?? '').toString()),
+        (point.temp0 ?? '').toString(), (point.temp1 ?? '').toString(),
+        (point.hum0 ?? '').toString(), (point.hum1 ?? '').toString(),
+        (point.ina1_v ?? '').toString(), (point.ina1_i ?? '').toString(),
+        (point.ina1_p ?? '').toString(), (point.ina2_v ?? '').toString(),
+        (point.ina2_i ?? '').toString(), (point.ina2_p ?? '').toString(),
+        (point.kria_v ?? '').toString(), (point.kria_i ?? '').toString(),
+        (point.kria_p ?? '').toString(), (point.setpoint_c ?? '').toString(),
+        (point.peltier_mode ?? '').toString(), (point.ndir_ratio ?? '').toString(),
+        (point.ndir_baseline ?? '').toString(), (point.ndir_resp ?? '').toString(),
+        (point.ndir_abs ?? '').toString(), (point.ndir_valid ?? '').toString(),
+        (point.ndir_baseline_ready ?? '').toString(), (point.flow_inlet ?? '').toString(),
+      ].join(','));
+    }
+
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const safeName = sessionName.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'session';
+    const pwmSetpoints = [20, 50, 70, 100];
+    const spPwm = pwmSetpoints[Math.floor((cycleNumber - 1) / 10)];
+    const spCycle = ((cycleNumber - 1) % 10) + 1;
+    const fileName = spPwm !== undefined
+      ? `DGA_${safeName}_${faultLabel}_pwm${spPwm}_cycle_${String(spCycle).padStart(2, '0')}_${timestamp}.csv`
+      : `DGA_${safeName}_${faultLabel}_cycle_${String(cycleNumber).padStart(2, '0')}_${timestamp}.csv`;
+
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [sessionName, faultLabel]);
+
+  downloadSingleCycleRef.current = downloadSingleCycleCsv;
 
   // --- Format phase time left ---
   const formatPhaseTime = (secs) => {
@@ -964,10 +1145,14 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
             onChange={(e) => setFaultLabel(e.target.value)}
             disabled={isRecording || systemRunning}
           >
-            <option value="Baseline">Baseline</option>
-            <option value="Normal">Normal</option>
-            <option value="Overheating">Overheating</option>
-            <option value="Arcing">Arcing</option>
+            <option value="AIR">AIR</option>
+            <option value="C2H2">C2H2</option>
+            <option value="C2H4">C2H4</option>
+            <option value="CH4">CH4</option>
+            <option value="H2">H2</option>
+            <option value="N">N</option>
+            <option value="T1">T1</option>
+            <option value="D1">D1</option>
           </select>
 
           {!systemRunning ? (
@@ -1545,6 +1730,13 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
                 >
                   Cancel
                 </button>
+                <button
+                  className="btn btn-outline"
+                  onClick={() => setShowFastTrackPopup(true)}
+                  style={{ color: '#b45309', borderColor: '#F59E0B', backgroundColor: '#FEF3C7', fontWeight: '600' }}
+                >
+                  ⚡ Fast Track
+                </button>
                 <button 
                   className="btn btn-primary"
                   onClick={handleConfirmStart}
@@ -1553,6 +1745,52 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
                   <Play size={16} /> Start System
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===== FAST TRACK POPUP ===== */}
+      {showFastTrackPopup && (
+        <div className="modal-overlay" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1050 }}>
+          <div className="modal-content" style={{ backgroundColor: '#ffffff', color: '#1e293b', padding: '28px', borderRadius: '12px', width: '500px', maxHeight: '90vh', overflowY: 'auto', border: '1px solid #FDE68A', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.3)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
+              <h3 style={{ margin: 0, color: '#92400e', fontSize: '20px' }}>⚡ Fast Track Acquisition</h3>
+              <button onClick={() => setShowFastTrackPopup(false)} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', fontSize: '20px' }}>✕</button>
+            </div>
+
+            <div style={{ backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '8px', padding: '16px', marginBottom: '16px', fontSize: '13px', color: '#78350f', lineHeight: '1.6' }}>
+              <div><strong>Urutan Otomatis:</strong></div>
+              <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
+                <li>PWM Setpoints: <strong>20% → 50% → 70% → 100%</strong></li>
+                <li>Per setpoint: <strong>10 cycle</strong> pengambilan data (total <strong>40 cycle</strong>)</li>
+                <li>Durasi per cycle: IDLE <strong>{idleDuration} min</strong> · INJECT <strong>{injectDuration} min</strong> · PURGE <strong>{purgeDuration} min</strong></li>
+                <li>Jeda antar PWM: <strong>PURGE 5 menit</strong> (tidak direkam ke CSV)</li>
+                <li>Setelah 40 cycle selesai: <strong>Auto-download</strong> file ZIP ke laptop</li>
+              </ul>
+            </div>
+
+            <div style={{ fontSize: '13px', color: '#475569', marginBottom: '20px', padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
+              Estimasi Total Durasi:{' '}
+              <strong>{(((idleDuration + injectDuration + purgeDuration) * 40) + 15).toFixed(1)} min</strong>
+              {' '}({formatElapsed(Math.round((((idleDuration + injectDuration + purgeDuration) * 40) + 15) * 60))})
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                className="btn btn-outline"
+                onClick={() => setShowFastTrackPopup(false)}
+                style={{ color: '#64748b', borderColor: '#CBD5E1' }}
+              >
+                Back
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={handleStartFastTrack}
+                style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#D97706', borderColor: '#D97706' }}
+              >
+                <Play size={16} /> Start Fast Track
+              </button>
             </div>
           </div>
         </div>

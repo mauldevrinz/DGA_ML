@@ -1081,6 +1081,7 @@ fn main() -> ! {
     // output di set_peltier_power, tidak perlu ubah logika kontrolnya.
     // ===================================================
     let mut setpoint_c: f32 = 25.0;
+    let mut prev_setpoint_c: f32 = 25.0;
     #[allow(unused_assignments)]
     let mut fuzzy_pid = FuzzyPid::new(FPID_KP0, FPID_KI0, FPID_KD0);
     // true selama controller otomatis berjalan terus-menerus; false saat mode
@@ -1570,9 +1571,10 @@ fn main() -> ! {
                 peltier_mode = "SENSOR_FAIL";
                 fuzzy_active = false;
             } else if setpoint_c > 0.0 {
-                if !fuzzy_active {
+                if !fuzzy_active || (setpoint_c - prev_setpoint_c).abs() > 0.01 {
                     fuzzy_pid.reset();
                     fuzzy_active = true;
+                    prev_setpoint_c = setpoint_c;
                 }
                 let pwr = fuzzy_pid.compute(setpoint_c, sht30_temp, 1.0);
                 set_peltier_power(pwr);

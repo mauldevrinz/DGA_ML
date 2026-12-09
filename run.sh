@@ -57,7 +57,7 @@ echo ""
 echo "====================================="
 echo "🐍 Menjalankan Python WebSocket Server (serial_ws.py) [SUDO]..."
 echo "====================================="
-if ! python3 -c "import numpy, websockets, usb, requests" >/dev/null 2>&1; then
+if ! python3 -c "import numpy, websockets, usb, requests, pymodbus" >/dev/null 2>&1; then
     echo "❌ Dependensi Python belum lengkap."
     echo "   Jalankan: python3 -m pip install -r requirements.txt"
     exit 1
@@ -69,7 +69,7 @@ if pgrep -f "[s]erial_ws.py" >/dev/null; then
 else
   mkdir -p logs
   echo "[$(date -Is)] Starting serial_ws.py" >> logs/serial_ws.log
-  sudo PYTHONUNBUFFERED=1 PYTHONPATH="$USER_SITE:$PYTHONPATH" python3 serial_ws.py >> logs/serial_ws.log 2>&1 &
+  sudo --preserve-env=DGA_MODBUS_ENABLED,DGA_MODBUS_SERVER_HOST,DGA_MODBUS_SERVER_PORT,DGA_MODBUS_UNIT_ID,DGA_MODBUS_REGISTER_SCALE PYTHONUNBUFFERED=1 PYTHONPATH="$USER_SITE:$PYTHONPATH" python3 serial_ws.py >> logs/serial_ws.log 2>&1 &
   PYTHON_PID=$!
 fi
 sleep 2

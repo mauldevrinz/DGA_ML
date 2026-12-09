@@ -17,6 +17,18 @@ import struct
 import json
 import re
 
+# Modbus TCP server (SCADA is the client/master).
+MODBUS_ENABLED = os.environ.get("DGA_MODBUS_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
+MODBUS_SERVER_HOST = os.environ.get("DGA_MODBUS_SERVER_HOST", "0.0.0.0")
+MODBUS_SERVER_PORT = int(os.environ.get("DGA_MODBUS_SERVER_PORT", "502"))
+MODBUS_UNIT_ID = int(os.environ.get("DGA_MODBUS_UNIT_ID", "1"))
+MODBUS_REGISTER_SCALE = int(os.environ.get("DGA_MODBUS_REGISTER_SCALE", "10"))
+_modbus_data_lock = threading.Lock()
+_modbus_context = None
+_modbus_last_cycle = 0
+_modbus_last_sequence = 0
+_modbus_last_phase = "OFF"
+
 from fuzzy_pid import FuzzyPIDController
 
 # --- Rust SNN pipeline with FPGA hardware request ---
@@ -391,17 +403,19 @@ async def run_system_plan(websocket, phases, pump_pwm):
             if websocket not in clients or phase_owner is not websocket:
                 break
             cycle_number = item["cycle"]
-            _active_system_cycle = cycle_number
+            record_phase = item.get("record", True)
+            item_pwm = item.get("pump_pwm", pump_pwm)
+            _active_system_cycle = cycle_number if record_phase else 0
             phase = item["phase"]
             duration = item["duration_sec"]
-            if cycle_number != previous_cycle:
+            if record_phase and cycle_number != previous_cycle:
                 queue_command(f"CYCLE={cycle_number}")
                 previous_cycle = cycle_number
                 if _cycle_inference_enabled and cycle_number >= _cycle_min_number:
                     with _cycle_recordings_lock:
                         _cycle_sample_events.setdefault(cycle_number, threading.Event()).clear()
             if phase == "INJECT":
-                queue_command(f"PWM={pump_pwm}")
+                queue_command(f"PWM={item_pwm}")
 
             loop = asyncio.get_running_loop()
             phase_ack_future = loop.create_future()
@@ -423,12 +437,15 @@ async def run_system_plan(websocket, phases, pump_pwm):
                 "phase": phase,
                 "cycle": cycle_number,
                 "duration_sec": duration,
+                "record": record_phase,
+                "pump_pwm": item_pwm,
             }))
+            update_modbus_phase(phase)
             await asyncio.sleep(duration)
 
             # Run inference once, after the final planned phase in a cycle.
             next_item = phases[phase_index + 1] if phase_index + 1 < len(phases) else None
-            if next_item is None or next_item["cycle"] != cycle_number:
+            if record_phase and (next_item is None or next_item["cycle"] != cycle_number or not next_item.get("record", True)):
                 if _cycle_inference_enabled and cycle_number >= _cycle_min_number:
                     with _cycle_recordings_lock:
                         event = _cycle_sample_events.setdefault(cycle_number, threading.Event())
@@ -467,6 +484,7 @@ async def run_system_plan(websocket, phases, pump_pwm):
         phase_ack_future = None
         if phase_owner is websocket:
             queue_command("PHASE=OFF")
+            update_modbus_phase("OFF")
             phase_owner = None
         _active_system_cycle = None
         if phase_task is asyncio.current_task():
@@ -517,6 +535,7 @@ async def infer_completed_cycle(cycle_number, recording, generation, overflowed=
             "cycle": cycle_number, "inference_mode": "cycle",
         }
     result["cycle_sample_count"] = len(recording)
+    publish_modbus_inference(result)
     if generation == _cycle_inference_generation and _cycle_inference_enabled:
         await broadcast_cycle_result(result)
 
@@ -531,6 +550,49 @@ async def broadcast_cycle_result(result):
             stale.append(client)
     for client in stale:
         _cycle_result_clients.discard(client)
+
+
+def _scaled_register(value, scale=1):
+    try:
+        number = float(value)
+        if not math.isfinite(number):
+            return 0
+        return max(0, min(0xFFFF, int(round(number * scale))))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def publish_modbus_inference(result):
+    """Expose the latest cycle/CSV inference result in holding registers."""
+    if not MODBUS_ENABLED or _modbus_context is None:
+        return
+    gas_order = ["C2H2", "C2H4", "CH4", "H2", "OTHER"]
+    fault_code = {"N": 0, "Normal": 0, "T1": 1, "D1": 2}.get(result.get("predicted_fault"), 255)
+    severity_code = {"normal": 0, "caution": 1, "warning": 2, "critical": 3}.get(
+        (result.get("iec_diagnosis") or {}).get("severity"), 255
+    )
+    gas_index = {name: index for index, name in enumerate(gas_order)}.get(result.get("predicted_gas"), 255)
+    confidences = result.get("gas_confidences") or {}
+    mode = str(result.get("mode") or "")
+    mode_code = 1 if mode == "hw" else (2 if mode.startswith("sw_fallback") else (0 if mode == "sw" else 255))
+    status = 1 if result.get("ok") else 2
+    values = [
+        status,
+        fault_code,
+        severity_code,
+        gas_index,
+        _scaled_register(result.get("confidence"), 1000),
+        *[_scaled_register(confidences.get(name), 10) for name in gas_order],
+        _scaled_register(result.get("latency_ms"), 10),
+        _scaled_register(result.get("feature_latency_ms"), 10),
+        _scaled_register(result.get("total_latency_ms"), 10),
+        mode_code,
+        _scaled_register(result.get("cycle_sample_count")),
+        int(result.get("cycle", 0) or 0) & 0xFFFF,
+        _scaled_register(result.get("predicted_fault_confidence"), 1000),
+    ]
+    with _modbus_data_lock:
+        _modbus_context[MODBUS_UNIT_ID].setValues(3, 19, values)
 
 
 def _notify_serial_stream_failure(message):
@@ -758,9 +820,17 @@ async def handler(websocket):
                             phase = str(item.get("phase", ""))
                             cycle = int(item.get("cycle", 0))
                             duration_sec = int(item.get("duration_sec", 0))
-                            if phase not in valid_phases or cycle < 1 or duration_sec < 1:
+                            record = bool(item.get("record", True))
+                            item_pwm = max(0, min(100, int(item.get("pump_pwm", pump_pwm))))
+                            if phase not in valid_phases or (record and cycle < 1) or cycle < 0 or duration_sec < 1:
                                 raise ValueError("Invalid phase, cycle number, or phase duration in the system plan.")
-                            plan.append({"phase": phase, "cycle": cycle, "duration_sec": duration_sec})
+                            plan.append({
+                                "phase": phase,
+                                "cycle": cycle,
+                                "duration_sec": duration_sec,
+                                "pump_pwm": item_pwm,
+                                "record": record,
+                            })
                         with _cycle_recordings_lock:
                             _cycle_recordings.clear()
                             _cycle_last_sequence.clear()
@@ -850,6 +920,7 @@ async def handler(websocket):
 
                         result['type'] = 'SNN_RESULT'
                         result['inference_mode'] = 'csv'
+                        publish_modbus_inference(result)
                         await websocket.send(json.dumps(result))
 
                     if cmd.get('type') == 'SNN_INFER':
@@ -864,6 +935,7 @@ async def handler(websocket):
                                     None, snn_fpga_inference_safe, sensor_values
                                 )
                         result['type'] = 'SNN_RESULT'
+                        publish_modbus_inference(result)
                         await websocket.send(json.dumps(result))
                 except Exception as e:
                     import traceback
@@ -959,6 +1031,7 @@ def serial_read_loop(loop, outbound_queue):
                                     cycle_number, sequence, mos_counts = parsed
                                     mos_vals_mv = [value * ADC_COUNT_TO_MV for value in mos_counts]
                                     update_sensor_history(mos_vals_mv)
+                                    update_modbus_registers(cycle_number, sequence, mos_counts)
                                     if cycle_number > 0:
                                         with _cycle_recordings_lock:
                                             if _cycle_inference_enabled and cycle_number >= _cycle_min_number:
@@ -1012,6 +1085,32 @@ def serial_read_loop(loop, outbound_queue):
             shutdown_event.wait(3)
             connect_serial()
 
+
+def update_modbus_registers(cycle_number, sequence, mos_counts):
+    """Publish the current USB sample into the SCADA holding-register map."""
+    global _modbus_last_cycle, _modbus_last_sequence
+    if not MODBUS_ENABLED or _modbus_context is None:
+        return
+    mos_mv_x10 = [
+        max(0, min(0xFFFF, int(round(count * ADC_COUNT_TO_MV * MODBUS_REGISTER_SCALE))))
+        for count in mos_counts[:16]
+    ]
+    with _modbus_data_lock:
+        _modbus_last_cycle = int(cycle_number) & 0xFFFF
+        _modbus_last_sequence = int(sequence) & 0xFFFF
+        _modbus_context[MODBUS_UNIT_ID].setValues(3, 0, mos_mv_x10)
+        _modbus_context[MODBUS_UNIT_ID].setValues(3, 16, [_modbus_last_cycle, _modbus_last_sequence])
+
+
+def update_modbus_phase(phase):
+    global _modbus_last_phase
+    _modbus_last_phase = phase
+    if not MODBUS_ENABLED or _modbus_context is None:
+        return
+    phase_code = {"OFF": 0, "IDLE": 1, "INJECT": 2, "PURGE": 3}.get(phase, 0)
+    with _modbus_data_lock:
+        _modbus_context[MODBUS_UNIT_ID].setValues(3, 18, [phase_code])
+
 async def kria_power_loop():
     import glob
     global _kria_power_hwmon, _kria_power_status
@@ -1049,6 +1148,29 @@ async def kria_power_loop():
             with _kria_power_lock:
                 _kria_power_status = str(exc)
         await asyncio.sleep(0.1)
+
+
+async def run_modbus_server():
+    """Serve cached sensor values to a SCADA Modbus TCP client/master."""
+    if not MODBUS_ENABLED:
+        return
+    from pymodbus.datastore import ModbusSequentialDataBlock, ModbusSlaveContext, ModbusServerContext
+    from pymodbus.server import StartAsyncTcpServer
+
+    global _modbus_context
+    device = ModbusSlaveContext(
+        di=ModbusSequentialDataBlock(0, [0] * 20),
+        co=ModbusSequentialDataBlock(0, [0] * 20),
+        hr=ModbusSequentialDataBlock(0, [0] * 64),
+        ir=ModbusSequentialDataBlock(0, [0] * 64),
+        zero_mode=True,
+    )
+    _modbus_context = ModbusServerContext(slaves={MODBUS_UNIT_ID: device}, single=False)
+    print(f"Modbus TCP server listening on {MODBUS_SERVER_HOST}:{MODBUS_SERVER_PORT}, unit {MODBUS_UNIT_ID}")
+    await StartAsyncTcpServer(
+        context=_modbus_context,
+        address=(MODBUS_SERVER_HOST, MODBUS_SERVER_PORT),
+    )
 
 
 def stop_snn_feature_worker():
@@ -1116,6 +1238,8 @@ async def main():
 
         asyncio.create_task(warm_worker_in_background())
         print("WebSocket server running on ws://0.0.0.0:8080 (PyUSB mode)")
+        if MODBUS_ENABLED:
+            asyncio.create_task(run_modbus_server())
         asyncio.create_task(kria_power_loop())
         asyncio.create_task(serial_broadcast_worker(outbound_queue))
         asyncio.create_task(device_heartbeat_loop())

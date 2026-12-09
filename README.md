@@ -21,6 +21,8 @@ Antarmuka dibangun dengan React dan Vite. Python menangani komunikasi USB, WebSo
         │ USB bulk IN
         ▼
 serial_ws.py ── WebSocket :8080 ── React dashboard
+     │
+     └── Modbus TCP server :502 ── SCADA client/master
         │                              │
         │ rekaman satu cycle            ├─ akuisisi dan kontrol system plan
         │ atau file CSV                 └─ menampilkan hasil dan history
@@ -86,6 +88,50 @@ Backend membaca opsi berikut melalui environment variable, saat dijalankan langs
 |---|---|---|
 | `SNN_INFER_BIN` | `fpga/snn_infer/target/release/snn_infer` | Lokasi binary inferensi Rust |
 | `SNN_MODELS_DIR` | `fpga/snn_infer/models` (dengan fallback di binary) | Lokasi model SNN dan Random Forest hasil export untuk Rust |
+
+### Modbus TCP/IP untuk SCADA
+
+Backend mempertahankan Teensy USB sebagai sumber akuisisi, lalu menyajikan sampel terbaru melalui **Modbus TCP server**. SCADA bertindak sebagai client/master dan membaca **holding registers**. Server aktif secara default ketika `./run.sh` dijalankan.
+
+| Variable | Default | Kegunaan |
+|---|---:|---|
+| `DGA_MODBUS_ENABLED` | `1` | `0` untuk menonaktifkan server |
+| `DGA_MODBUS_SERVER_HOST` | `0.0.0.0` | Interface bind server |
+| `DGA_MODBUS_SERVER_PORT` | `502` | Port Modbus TCP |
+| `DGA_MODBUS_UNIT_ID` | `1` | Unit ID yang harus dipakai SCADA |
+| `DGA_MODBUS_REGISTER_SCALE` | `10` | Resolusi nilai sensor: mV × 10 |
+
+Peta holding register (alamat zero-based):
+
+| Alamat | Data | Format |
+|---:|---|---|
+| 0–15 | MOS0–MOS15 | unsigned 16-bit, nilai mV × 10 (0.1 mV per bit) |
+| 16 | Nomor cycle terakhir | unsigned 16-bit |
+| 17 | Nomor sampel terakhir | unsigned 16-bit (wrap setelah 65535) |
+| 18 | Fase system plan | 0=OFF, 1=IDLE, 2=INJECT, 3=PURGE |
+| 19 | Status hasil inferensi | 0=belum ada, 1=sukses, 2=gagal |
+| 20 | Kelas fault RF | 0=N/Normal, 1=T1, 2=D1, 255=tidak diketahui |
+| 21 | Severity diagnosis IEC | 0=normal, 1=caution, 2=warning, 3=critical, 255=tidak diketahui |
+| 22 | Indeks gas prediksi | 0=C2H2, 1=C2H4, 2=CH4, 3=H2, 4=OTHER, 255=tidak diketahui |
+| 23 | Confidence gas prediksi | nilai 0–1000, confidence × 1000 |
+| 24–28 | Confidence C2H2, C2H4, CH4, H2, OTHER | persen × 10 (resolusi 0.1%) |
+| 29 | Latency inferensi SNN/RF | milidetik × 10 (resolusi 0.1 ms) |
+| 30 | Latency ekstraksi fitur | milidetik × 10 |
+| 31 | Total latency pipeline | milidetik × 10 |
+| 32 | Mode inferensi | 0=software, 1=FPGA hardware, 2=software fallback, 255=tidak diketahui |
+| 33 | Jumlah sampel pada rekaman inferensi | unsigned 16-bit |
+| 34 | Cycle hasil inferensi | unsigned 16-bit |
+| 35 | Confidence fault RF | nilai 0–1000 (proporsi vote pohon × 1000) |
+
+Confidence fault adalah proporsi pohon Random Forest yang memilih kelas pemenang, bukan probabilitas terkalibrasi. Register hasil diperbarui setelah inferensi cycle, CSV, atau permintaan inferensi langsung selesai.
+
+Contoh menjalankan dengan port default:
+
+```bash
+./run.sh
+```
+
+Port 502 memerlukan hak root; `run.sh` sudah menjalankan backend dengan `sudo`. Pastikan firewall/jaringan mengizinkan koneksi SCADA ke IP Kria port 502. Untuk memakai port non-privileged seperti 1502, set `DGA_MODBUS_SERVER_PORT=1502` sebelum `./run.sh`, lalu atur port yang sama di SCADA.
 
 Pastikan model dan metadata fitur berasal dari training/export yang sama. Model Python `.joblib` di `fpga/snn_new/` adalah artefak training; binary runtime Rust membaca model hasil export di `fpga/snn_infer/models/`.
 

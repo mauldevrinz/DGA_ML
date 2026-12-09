@@ -3,5 +3,6 @@ pandas
 tsfresh
 websockets
 pyusb
+pymodbus==3.6.9
 requests
 matplotlib

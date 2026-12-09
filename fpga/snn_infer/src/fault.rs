@@ -60,7 +60,8 @@ fn predict_tree(tree: &RfTree, x: &[f64]) -> usize {
 
 /// Prediksi majority-vote dari semua pohon.
 /// Input `gas_conf`: slice 5 elemen [C2H2, C2H4, CH4, H2, OTHER] dalam range 0–1.
-pub fn predict<'a>(model: &'a RfModel, gas_conf: &[f64]) -> &'a str {
+/// Return majority-vote class and the winning tree-vote fraction (0–1).
+pub fn predict_with_confidence<'a>(model: &'a RfModel, gas_conf: &[f64]) -> (&'a str, f64) {
     let n = model.classes.len();
     let mut votes = vec![0usize; n];
     for tree in &model.trees {
@@ -71,5 +72,7 @@ pub fn predict<'a>(model: &'a RfModel, gas_conf: &[f64]) -> &'a str {
         .max_by_key(|(_, &v)| v)
         .map(|(i, _)| i)
         .unwrap_or(0);
-    &model.classes[best]
+    let total: usize = votes.iter().sum();
+    let confidence = if total == 0 { 0.0 } else { votes[best] as f64 / total as f64 };
+    (&model.classes[best], confidence)
 }

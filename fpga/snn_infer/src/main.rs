@@ -63,6 +63,8 @@ struct OutputResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     predicted_fault: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    predicted_fault_confidence: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     feature_ms: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     latency_ms: Option<f64>,
@@ -232,7 +234,7 @@ fn main() {
         }
 
         // 4. Prediksi Fault via RF
-        let pred_fault = fault::predict(&fault_model, &conf_f64);
+        let (pred_fault, pred_fault_confidence) = fault::predict_with_confidence(&fault_model, &conf_f64);
 
         let resp = OutputResponse {
             ok: true,
@@ -244,6 +246,7 @@ fn main() {
             confidence: Some((best_gas_conf * 1000.0).round() / 1000.0),
             outputs: Some(conf.to_vec()),
             predicted_fault: Some(pred_fault.to_string()),
+            predicted_fault_confidence: Some(pred_fault_confidence as f32),
             feature_ms: Some((feature_ms * 10.0).round() / 10.0),
             latency_ms: Some((latency_ms * 1000.0).round() / 1000.0),
             raw_features: Some(raw_features.to_vec()),
