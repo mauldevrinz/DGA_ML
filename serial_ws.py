@@ -52,6 +52,7 @@ _cycle_sample_events = {}
 _cycle_inference_launched = set()
 _cycle_inference_enabled = False
 _cycle_result_clients = set()
+_latest_sht30_temp = None
 _cycle_inference_tasks = set()
 _cycle_last_sequence = {}
 _cycle_overflowed = set()
@@ -405,9 +406,26 @@ async def run_system_plan(websocket, phases, pump_pwm):
             cycle_number = item["cycle"]
             record_phase = item.get("record", True)
             item_pwm = item.get("pump_pwm", pump_pwm)
+            target_temp = item.get("target_temp")
             _active_system_cycle = cycle_number if record_phase else 0
             phase = item["phase"]
             duration = item["duration_sec"]
+
+            if phase == "WAIT_TEMP" and target_temp is not None:
+                queue_command(f"SETPOINT={target_temp:.2f}")
+                await broadcast_message(json.dumps({
+                    "type": "SYSTEM_PHASE",
+                    "phase": f"WAIT {target_temp:.0f}°C",
+                    "cycle": 0,
+                    "duration_sec": 0,
+                    "record": False,
+                    "target_temp": target_temp,
+                }))
+                while websocket in clients and phase_owner is websocket:
+                    if _latest_sht30_temp is not None and target_temp <= _latest_sht30_temp < (target_temp + 1.0):
+                        break
+                    await asyncio.sleep(1.0)
+                continue
             if record_phase and cycle_number != previous_cycle:
                 queue_command(f"CYCLE={cycle_number}")
                 previous_cycle = cycle_number
@@ -670,6 +688,7 @@ def close_serial():
 
 connect_serial()
 clients = set()
+_latest_sht30_temp = None
 inference_gate = asyncio.Lock()
 
 SAVE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Saved Graphs")
@@ -810,7 +829,7 @@ async def handler(websocket):
                             raise ValueError("A system run is already active. Stop it before starting another run.")
                         phases = cmd.get('phases')
                         pump_pwm = max(0, min(100, int(cmd.get('pump_pwm', 0))))
-                        valid_phases = {"IDLE", "INJECT", "PURGE"}
+                        valid_phases = {"IDLE", "INJECT", "PURGE", "WAIT_TEMP"}
                         if not isinstance(phases, list) or not phases or len(phases) > 600:
                             raise ValueError("The system plan must contain between 1 and 600 phases.")
                         plan = []
@@ -822,7 +841,13 @@ async def handler(websocket):
                             duration_sec = int(item.get("duration_sec", 0))
                             record = bool(item.get("record", True))
                             item_pwm = max(0, min(100, int(item.get("pump_pwm", pump_pwm))))
-                            if phase not in valid_phases or (record and cycle < 1) or cycle < 0 or duration_sec < 1:
+                            target_temp = item.get("target_temp")
+                            if target_temp is not None:
+                                target_temp = float(target_temp)
+                            if phase == "WAIT_TEMP":
+                                if target_temp is None:
+                                    raise ValueError("WAIT_TEMP requires target_temp.")
+                            elif phase not in valid_phases or (record and cycle < 1) or cycle < 0 or duration_sec < 1:
                                 raise ValueError("Invalid phase, cycle number, or phase duration in the system plan.")
                             plan.append({
                                 "phase": phase,
@@ -830,6 +855,7 @@ async def handler(websocket):
                                 "duration_sec": duration_sec,
                                 "pump_pwm": item_pwm,
                                 "record": record,
+                                "target_temp": target_temp,
                             })
                         with _cycle_recordings_lock:
                             _cycle_recordings.clear()
@@ -968,7 +994,7 @@ async def handler(websocket):
         print("Client disconnected.")
 
 def serial_read_loop(loop, outbound_queue):
-    global dev, phase_active, phase_owner
+    global dev, phase_active, phase_owner, _latest_sht30_temp
     buffer = bytearray()
 
     # --- Dedicated persistence writer thread ---
@@ -1026,6 +1052,12 @@ def serial_read_loop(loop, outbound_queue):
                                     "Teensy watchdog menghentikan system run. Periksa heartbeat dan koneksi USB sebelum mencoba lagi."
                                 )
                             if decoded.startswith("SAMPLE,"):
+                                parts_raw = decoded.split(",")
+                                if len(parts_raw) > 23:
+                                    try:
+                                        _latest_sht30_temp = float(parts_raw[23])
+                                    except ValueError:
+                                        pass
                                 parsed = parse_sensor_sample_frame(decoded)
                                 if parsed:
                                     cycle_number, sequence, mos_counts = parsed

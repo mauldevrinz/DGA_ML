@@ -143,9 +143,9 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
   // Peltier setpoint control
   const [setpointInput, setSetpointInput] = useState('25.0');
   const [showChamberPopup, setShowChamberPopup] = useState(false);
-  const [chamberKp, setChamberKp] = useState('5.0');
-  const [chamberKi, setChamberKi] = useState('0.5');
-  const [chamberKd, setChamberKd] = useState('1.0');
+  const [chamberKp, setChamberKp] = useState('2.0');
+  const [chamberKi, setChamberKi] = useState('0.2');
+  const [chamberKd, setChamberKd] = useState('0.4');
   
   // Session / Recording states
   const [sessionName, setSessionName] = useLocalStorage('dga_sessionName', '');
@@ -188,7 +188,10 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
   // ===== SYSTEM PHASE SETTINGS POPUP =====
   const [showSystemPopup, setShowSystemPopup] = useState(false);
   const [showFastTrackPopup, setShowFastTrackPopup] = useState(false);
+  const [showFaultBatchPopup, setShowFaultBatchPopup] = useState(false);
+  const [showSingleBatchPopup, setShowSingleBatchPopup] = useState(false);
   const fastTrackActiveRef = useRef(false);
+  const batchModeRef = useRef(null);
   const lastRecordedCycleRef = useRef(0);
   const handleSaveDataRef = useRef(null);
   const downloadSingleCycleRef = useRef(null);
@@ -839,6 +842,7 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
     setIsRecording(true);
     recordingRef.current = true;
     fastTrackActiveRef.current = true;
+    batchModeRef.current = 'target';
 
     try {
       const socket = serialPortRef.current;
@@ -866,6 +870,150 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
       setShowSavePopup(true);
     }
   }, [idleDuration, injectDuration, purgeDuration, dataHistory]);
+
+  // --- Start Gas Fault Batch (Temp 24..40 step 2, PWM 10..100 step 10, 5 min each, auto-download per cycle) ---
+  const handleStartFaultBatch = useCallback(() => {
+    const tempSetpoints = [24, 26, 28, 30, 32, 34, 36, 38, 40];
+    const pwmSetpoints = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+    const totalCycles = tempSetpoints.length * pwmSetpoints.length; // 90 cycles
+
+    const phases = [];
+    let cycleNum = 0;
+    tempSetpoints.forEach((temp) => {
+      phases.push({ phase: 'WAIT_TEMP', duration_sec: 0, cycle: 0, pump_pwm: 0, record: false, target_temp: temp });
+      pwmSetpoints.forEach((pwm) => {
+        cycleNum += 1;
+        phases.push({ phase: 'IDLE', duration_sec: 1 * 60, cycle: cycleNum, pump_pwm: pwm, record: true });
+        phases.push({ phase: 'INJECT', duration_sec: 2 * 60, cycle: cycleNum, pump_pwm: pwm, record: true });
+        phases.push({ phase: 'PURGE', duration_sec: 2 * 60, cycle: cycleNum, pump_pwm: pwm, record: true });
+      });
+    });
+
+    setShowFaultBatchPopup(false);
+    setShowSystemPopup(false);
+
+    const currentLatest = dataHistory.length > 0 ? dataHistory[dataHistory.length - 1] : null;
+    const newBaselines = {};
+    if (currentLatest) {
+      GAS_SENSORS.slice(0, 14).forEach((_, i) => {
+        newBaselines[`mos${i}`] = currentLatest[`mos${i}`] || 1;
+      });
+    }
+    setBaselines(newBaselines);
+
+    sessionDataRef.current = [];
+    cycleDataRef.current = Array.from({ length: totalCycles }, () => []);
+    currentCycleIndexRef.current = 0;
+    setCompletedCycleCount(0);
+    frameDiagnosticsRef.current = { lastSequence: null, missing: 0, malformed: 0, nonNumeric: 0, malformedLengths: {}, duplicates: 0, resets: 0 };
+    setFrameDiagnostics({ missing: 0, malformed: 0, nonNumeric: 0, malformedLengths: {}, duplicates: 0, resets: 0 });
+    setSessionData([]);
+    setRecordingStartTime(Date.now());
+    setRecordingElapsed(0);
+    setIsRecording(true);
+    recordingRef.current = true;
+    fastTrackActiveRef.current = true;
+    batchModeRef.current = 'fault';
+
+    try {
+      const socket = serialPortRef.current;
+      if (!socket || socket.readyState !== WebSocket.OPEN) {
+        throw new Error('The backend connection is not open. Reconnect the stream and try again.');
+      }
+      socket.send(JSON.stringify({
+        type: 'START_SYSTEM_PLAN',
+        pump_pwm: pwmSetpoints[0],
+        phases,
+      }));
+      systemRunningRef.current = true;
+      setSystemRunning(true);
+      localStorage.setItem('dga_acquisition_active', 'true');
+    } catch (error) {
+      fastTrackActiveRef.current = false;
+      batchModeRef.current = null;
+      systemRunningRef.current = false;
+      setSystemRunning(false);
+      setPhaseReady(false);
+      setIsRecording(false);
+      recordingRef.current = false;
+      setRecordingStartTime(null);
+      localStorage.setItem('dga_acquisition_active', 'false');
+      setSafetyWarning(error.message || 'Could not start Gas Fault Batch.');
+      setShowSavePopup(true);
+    }
+  }, [dataHistory]);
+
+  // --- Start Single Batch (Temp 20, 22, PWM 10..100 step 10, 1m IDLE + 2m INJECT + 2m PURGE, auto-download per cycle) ---
+  const handleStartSingleBatch = useCallback(() => {
+    const tempSetpoints = [20, 22];
+    const pwmSetpoints = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+    const totalCycles = tempSetpoints.length * pwmSetpoints.length; // 20 cycles
+
+    const phases = [];
+    let cycleNum = 0;
+    tempSetpoints.forEach((temp) => {
+      phases.push({ phase: 'WAIT_TEMP', duration_sec: 0, cycle: 0, pump_pwm: 0, record: false, target_temp: temp });
+      pwmSetpoints.forEach((pwm) => {
+        cycleNum += 1;
+        phases.push({ phase: 'IDLE', duration_sec: 1 * 60, cycle: cycleNum, pump_pwm: pwm, record: true });
+        phases.push({ phase: 'INJECT', duration_sec: 2 * 60, cycle: cycleNum, pump_pwm: pwm, record: true });
+        phases.push({ phase: 'PURGE', duration_sec: 2 * 60, cycle: cycleNum, pump_pwm: pwm, record: true });
+      });
+    });
+
+    setShowSingleBatchPopup(false);
+    setShowSystemPopup(false);
+
+    const currentLatest = dataHistory.length > 0 ? dataHistory[dataHistory.length - 1] : null;
+    const newBaselines = {};
+    if (currentLatest) {
+      GAS_SENSORS.slice(0, 14).forEach((_, i) => {
+        newBaselines[`mos${i}`] = currentLatest[`mos${i}`] || 1;
+      });
+    }
+    setBaselines(newBaselines);
+
+    sessionDataRef.current = [];
+    cycleDataRef.current = Array.from({ length: totalCycles }, () => []);
+    currentCycleIndexRef.current = 0;
+    setCompletedCycleCount(0);
+    frameDiagnosticsRef.current = { lastSequence: null, missing: 0, malformed: 0, nonNumeric: 0, malformedLengths: {}, duplicates: 0, resets: 0 };
+    setFrameDiagnostics({ missing: 0, malformed: 0, nonNumeric: 0, malformedLengths: {}, duplicates: 0, resets: 0 });
+    setSessionData([]);
+    setRecordingStartTime(Date.now());
+    setRecordingElapsed(0);
+    setIsRecording(true);
+    recordingRef.current = true;
+    fastTrackActiveRef.current = true;
+    batchModeRef.current = 'single';
+
+    try {
+      const socket = serialPortRef.current;
+      if (!socket || socket.readyState !== WebSocket.OPEN) {
+        throw new Error('The backend connection is not open. Reconnect the stream and try again.');
+      }
+      socket.send(JSON.stringify({
+        type: 'START_SYSTEM_PLAN',
+        pump_pwm: pwmSetpoints[0],
+        phases,
+      }));
+      systemRunningRef.current = true;
+      setSystemRunning(true);
+      localStorage.setItem('dga_acquisition_active', 'true');
+    } catch (error) {
+      fastTrackActiveRef.current = false;
+      batchModeRef.current = null;
+      systemRunningRef.current = false;
+      setSystemRunning(false);
+      setPhaseReady(false);
+      setIsRecording(false);
+      recordingRef.current = false;
+      setRecordingStartTime(null);
+      localStorage.setItem('dga_acquisition_active', 'false');
+      setSafetyWarning(error.message || 'Could not start Single Batch.');
+      setShowSavePopup(true);
+    }
+  }, [dataHistory]);
 
   // --- Save Data as CSV ---
   const handleSaveData = useCallback((isFastTrack = false) => {
@@ -979,12 +1127,21 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const safeName = sessionName.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'session';
-    const pwmSetpoints = [20, 50, 70, 100];
-    const spPwm = pwmSetpoints[Math.floor((cycleNumber - 1) / 10)];
-    const spCycle = ((cycleNumber - 1) % 10) + 1;
-    const fileName = spPwm !== undefined
-      ? `DGA_${safeName}_${faultLabel}_pwm${spPwm}_cycle_${String(spCycle).padStart(2, '0')}_${timestamp}.csv`
-      : `DGA_${safeName}_${faultLabel}_cycle_${String(cycleNumber).padStart(2, '0')}_${timestamp}.csv`;
+    let fileName;
+    if (batchModeRef.current === 'fault' || batchModeRef.current === 'single') {
+      const tempSetpoints = batchModeRef.current === 'single' ? [20, 22] : [24, 26, 28, 30, 32, 34, 36, 38, 40];
+      const pwmSetpoints = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+      const spTemp = tempSetpoints[Math.floor((cycleNumber - 1) / 10)];
+      const spPwm = pwmSetpoints[(cycleNumber - 1) % 10];
+      fileName = `DGA_${safeName}_${faultLabel}_T${spTemp}_pwm${spPwm}_cycle_${String(cycleNumber).padStart(2, '0')}_${timestamp}.csv`;
+    } else {
+      const pwmSetpoints = [20, 50, 70, 100];
+      const spPwm = pwmSetpoints[Math.floor((cycleNumber - 1) / 10)];
+      const spCycle = ((cycleNumber - 1) % 10) + 1;
+      fileName = spPwm !== undefined
+        ? `DGA_${safeName}_${faultLabel}_pwm${spPwm}_cycle_${String(spCycle).padStart(2, '0')}_${timestamp}.csv`
+        : `DGA_${safeName}_${faultLabel}_cycle_${String(cycleNumber).padStart(2, '0')}_${timestamp}.csv`;
+    }
 
     const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -1722,27 +1879,41 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
                 {' '}({formatElapsed(Math.round((idleDuration + injectDuration + purgeDuration) * cycleCount * 60))})
                 <div style={{ marginTop: '3px' }}>{cycleCount} cycle(s) · {((idleDuration + injectDuration + purgeDuration)).toFixed(1)} min each</div>
               </div>
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button 
-                  className="btn btn-outline"
-                  onClick={() => setShowSystemPopup(false)}
-                  style={{ color: '#64748b', borderColor: '#CBD5E1' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  className="btn btn-outline"
-                  onClick={() => setShowFastTrackPopup(true)}
-                  style={{ color: '#b45309', borderColor: '#F59E0B', backgroundColor: '#FEF3C7', fontWeight: '600' }}
-                >
-                  ⚡ Fast Track
-                </button>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
                 <button 
                   className="btn btn-primary"
                   onClick={handleConfirmStart}
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
                 >
                   <Play size={16} /> Start System
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => setShowFastTrackPopup(true)}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  Gas Target Batch
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => setShowFaultBatchPopup(true)}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  Gas Fault Batch
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => setShowSingleBatchPopup(true)}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  Single Batch
+                </button>
+                <button 
+                  className="btn btn-outline"
+                  onClick={() => setShowSystemPopup(false)}
+                  style={{ color: '#64748b', borderColor: '#CBD5E1', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  Cancel
                 </button>
               </div>
             </div>
@@ -1753,13 +1924,13 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
       {/* ===== FAST TRACK POPUP ===== */}
       {showFastTrackPopup && (
         <div className="modal-overlay" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1050 }}>
-          <div className="modal-content" style={{ backgroundColor: '#ffffff', color: '#1e293b', padding: '28px', borderRadius: '12px', width: '500px', maxHeight: '90vh', overflowY: 'auto', border: '1px solid #FDE68A', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.3)' }}>
+          <div className="modal-content" style={{ backgroundColor: '#ffffff', color: '#1e293b', padding: '28px', borderRadius: '12px', width: '500px', maxHeight: '90vh', overflowY: 'auto', border: '1px solid #BFDBFE', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.3)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-              <h3 style={{ margin: 0, color: '#92400e', fontSize: '20px' }}>⚡ Fast Track Acquisition</h3>
+              <h3 style={{ margin: 0, color: '#1E40AF', fontSize: '20px' }}>Gas Target Batch</h3>
               <button onClick={() => setShowFastTrackPopup(false)} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', fontSize: '20px' }}>✕</button>
             </div>
 
-            <div style={{ backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '8px', padding: '16px', marginBottom: '16px', fontSize: '13px', color: '#78350f', lineHeight: '1.6' }}>
+            <div style={{ backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '8px', padding: '16px', marginBottom: '16px', fontSize: '13px', color: '#1E40AF', lineHeight: '1.6' }}>
               <div><strong>Urutan Otomatis:</strong></div>
               <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
                 <li>PWM Setpoints: <strong>20% → 50% → 70% → 100%</strong></li>
@@ -1787,9 +1958,89 @@ const Acquisition = ({ isConnected, setIsConnected }) => {
               <button
                 className="btn btn-primary"
                 onClick={handleStartFastTrack}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#D97706', borderColor: '#D97706' }}
+                style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
               >
-                <Play size={16} /> Start Fast Track
+                <Play size={16} /> Start Gas Target Batch
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===== GAS FAULT BATCH POPUP ===== */}
+      {showFaultBatchPopup && (
+        <div className="modal-overlay" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1050 }}>
+          <div className="modal-content" style={{ backgroundColor: '#ffffff', color: '#1e293b', padding: '28px', borderRadius: '12px', width: '500px', maxHeight: '90vh', overflowY: 'auto', border: '1px solid #BFDBFE', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.3)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
+              <h3 style={{ margin: 0, color: '#1E40AF', fontSize: '20px' }}>Gas Fault Batch</h3>
+              <button onClick={() => setShowFaultBatchPopup(false)} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', fontSize: '20px' }}>✕</button>
+            </div>
+
+            <div style={{ backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '8px', padding: '16px', marginBottom: '16px', fontSize: '13px', color: '#1E40AF', lineHeight: '1.6' }}>
+              <div><strong>Urutan Otomatis:</strong></div>
+              <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
+                <li>Setpoint Suhu: <strong>24, 26, 28, 30, 32, 34, 36, 38, 40 °C</strong></li>
+                <li>Menunggu suhu chamber mencapai <strong>T.00 – T.99 °C</strong> sebelum mulai</li>
+                <li>Per suhu: <strong>PWM 10% → 20% → ... → 100%</strong> (masing-masing <strong>1 min IDLE · 2 min INJECT · 2 min PURGE</strong>, tanpa jeda)</li>
+                <li>Total: <strong>90 cycle</strong> (9 suhu × 10 PWM)</li>
+                <li>Auto-download CSV per 1 cycle selesai ke laptop</li>
+              </ul>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                className="btn btn-outline"
+                onClick={() => setShowFaultBatchPopup(false)}
+                style={{ color: '#64748b', borderColor: '#CBD5E1' }}
+              >
+                Back
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={handleStartFaultBatch}
+                style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Play size={16} /> Start Gas Fault Batch
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===== SINGLE BATCH POPUP ===== */}
+      {showSingleBatchPopup && (
+        <div className="modal-overlay" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1050 }}>
+          <div className="modal-content" style={{ backgroundColor: '#ffffff', color: '#1e293b', padding: '28px', borderRadius: '12px', width: '500px', maxHeight: '90vh', overflowY: 'auto', border: '1px solid #BFDBFE', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.3)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
+              <h3 style={{ margin: 0, color: '#1E40AF', fontSize: '20px' }}>Single Batch</h3>
+              <button onClick={() => setShowSingleBatchPopup(false)} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', fontSize: '20px' }}>✕</button>
+            </div>
+
+            <div style={{ backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '8px', padding: '16px', marginBottom: '16px', fontSize: '13px', color: '#1E40AF', lineHeight: '1.6' }}>
+              <div><strong>Urutan Otomatis:</strong></div>
+              <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
+                <li>Setpoint Suhu: <strong>20, 22 °C</strong></li>
+                <li>Menunggu suhu chamber mencapai <strong>T.00 – T.99 °C</strong> sebelum mulai</li>
+                <li>Per suhu: <strong>PWM 10% → 20% → ... → 100%</strong> (masing-masing <strong>1 min IDLE · 2 min INJECT · 2 min PURGE</strong>, tanpa jeda)</li>
+                <li>Total: <strong>20 cycle</strong> (2 suhu × 10 PWM)</li>
+                <li>Auto-download CSV per 1 cycle selesai ke laptop</li>
+              </ul>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                className="btn btn-outline"
+                onClick={() => setShowSingleBatchPopup(false)}
+                style={{ color: '#64748b', borderColor: '#CBD5E1' }}
+              >
+                Back
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={handleStartSingleBatch}
+                style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Play size={16} /> Start Single Batch
               </button>
             </div>
           </div>
