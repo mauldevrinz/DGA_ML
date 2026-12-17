@@ -25,11 +25,11 @@ echo "====================================="
 echo "====================================="
 echo "Ensuring SNN FPGA accelerator is active..."
 echo "====================================="
-if [ -e /sys/firmware/devicetree/base/axi/snn_top@B0000000 ]; then
-  echo "SNN overlay already active; skipping loader."
+if [ -e /sys/firmware/devicetree/base/axi/fault_snn_top@A0000000 ]; then
+  echo "DGA KV260 overlay already active; skipping loader."
 else
-  echo "SNN overlay not active; loading bitstream..."
-  sudo ./fpga/load_snn.sh
+  echo "DGA KV260 overlay not active; loading bitstream..."
+  sudo ./fpga/load_deploy_kv260.sh
 fi
 echo ""
 
@@ -37,9 +37,6 @@ echo "⚙️  Membangun Rust Backend (cargo build)..."
 echo "====================================="
 if [ -f "persistence_rs/Cargo.toml" ]; then
     (cd persistence_rs && cargo build --release)
-fi
-if [ -f "fpga/snn_infer/Cargo.toml" ]; then
-    (cd fpga/snn_infer && cargo build --release)
 fi
 
 echo ""

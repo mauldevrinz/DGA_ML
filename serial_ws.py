@@ -266,7 +266,7 @@ def snn_fpga_inference(sensor_values):
             rec = list(_sensor_history)
         if len(rec) < 10:
             rec = [sensor_values for _ in range(10)]
-    return snn_rust_inference(rec, use_hw=True)
+    return snn_fpga_inference_safe(rec)
 
 setpoint = 0.0
 fuzzy_controller = FuzzyPIDController(kp=5.0, ki=0.5, kd=1.0)
@@ -788,7 +788,10 @@ def generate_gnuplot_graph(data, baselines, session_name, sensor_names):
     }
 
 
-def snn_fpga_inference_safe(sensor_values, timeout=8.0):
+_selected_model = "RF"
+
+
+def snn_fpga_inference_safe(sensor_values, timeout=8.0, model_name=None):
     recording = sensor_values
     if not (isinstance(recording, list) and recording and isinstance(recording[0], list)):
         update_sensor_history(sensor_values)
@@ -796,7 +799,8 @@ def snn_fpga_inference_safe(sensor_values, timeout=8.0):
             recording = list(_sensor_history)
     if len(recording) < 10:
         return {"ok": False, "error": f"Inference requires at least 10 sensor frames; received {len(recording)}"}
-    return snn_rust_inference(recording, use_hw=True, timeout=max(timeout, 60.0))
+    from fpga.deploy_kv260.ps.kv260_infer import infer_recording
+    return infer_recording(recording, model_name=model_name or _selected_model)
 
 async def handler(websocket):
     global setpoint, fuzzy_controller, phase_active, phase_owner, phase_task
@@ -884,7 +888,9 @@ async def handler(websocket):
                         continue
 
                     if cmd.get('type') == 'SET_CYCLE_INFERENCE':
-                        global _cycle_inference_enabled, _cycle_inference_generation, _cycle_min_number
+                        global _cycle_inference_enabled, _cycle_inference_generation, _cycle_min_number, _selected_model
+                        if cmd.get('model'):
+                            _selected_model = str(cmd.get('model')).upper()
                         if cmd.get('enabled'):
                             _cycle_inference_enabled = True
                             _cycle_min_number = (_active_system_cycle + 1) if _active_system_cycle is not None else 1
@@ -923,7 +929,61 @@ async def handler(websocket):
 
                     if cmd.get('type') == 'SNN_CSV_INFER':
                         rows = cmd.get('rows', [])
-                        await websocket.send(json.dumps({'type':'CSV_PROGRESS','stage':'validating','progress':10,'message':'Validating CSV data'}))
+                        if cmd.get('excel_b64'):
+                            import base64, io, zipfile
+                            import xml.etree.ElementTree as ET
+                            raw_bytes = base64.b64decode(cmd['excel_b64'])
+                            try:
+                                import pandas as pd
+                                xl = pd.ExcelFile(io.BytesIO(raw_bytes))
+                                df_xl = pd.read_excel(xl, sheet_name='Data' if 'Data' in xl.sheet_names else 0)
+                                rows = df_xl.to_dict(orient='records')
+                            except Exception:
+                                # Fallback stdlib reader for .xlsx when openpyxl is not installed
+                                with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+                                    ns = {'s': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+                                    sst = []
+                                    if 'xl/sharedStrings.xml' in zf.namelist():
+                                        sroot = ET.fromstring(zf.read('xl/sharedStrings.xml'))
+                                        sst = [''.join(t.itertext()) for t in sroot.findall('s:si', ns)]
+                                    sheet_name = 'xl/worksheets/sheet1.xml'
+                                    if 'xl/workbook.xml' in zf.namelist():
+                                        wroot = ET.fromstring(zf.read('xl/workbook.xml'))
+                                        for idx, sh in enumerate(wroot.findall('.//s:sheet', ns), 1):
+                                            if sh.attrib.get('name') == 'Data' and f'xl/worksheets/sheet{idx}.xml' in zf.namelist():
+                                                sheet_name = f'xl/worksheets/sheet{idx}.xml'
+                                                break
+                                    root = ET.fromstring(zf.read(sheet_name))
+                                    def _col_idx(ref):
+                                        letters = ''.join(ch for ch in ref if ch.isalpha())
+                                        idx = 0
+                                        for ch in letters:
+                                            idx = idx * 26 + (ord(ch.upper()) - ord('A') + 1)
+                                        return idx - 1
+
+                                    parsed_rows = []
+                                    for r_el in root.findall('.//s:sheetData/s:row', ns):
+                                        row_map = {}
+                                        max_c = -1
+                                        for c_el in r_el.findall('s:c', ns):
+                                            c_i = _col_idx(c_el.attrib.get('r', '')) if c_el.attrib.get('r') else (max_c + 1)
+                                            max_c = max(max_c, c_i)
+                                            v_el = c_el.find('s:v', ns)
+                                            val = v_el.text if v_el is not None else ''
+                                            if c_el.attrib.get('t') == 's' and val != '':
+                                                val = sst[int(val)]
+                                            row_map[c_i] = val
+                                        parsed_rows.append([row_map.get(i, '') for i in range(max_c + 1)])
+                                    headers = [str(h).strip() for h in parsed_rows[0]]
+                                    def _to_num(v):
+                                        if v == '': return 0.0
+                                        try: return float(v)
+                                        except ValueError: return v
+                                    rows = [
+                                        {headers[i]: (_to_num(r[i]) if i < len(r) else 0.0) for i in range(len(headers))}
+                                        for r in parsed_rows[1:] if any(x != '' for x in r)
+                                    ]
+                        await websocket.send(json.dumps({'type':'CSV_PROGRESS','stage':'validating','progress':10,'message':'Validating data'}))
                         if len(rows) < 10: raise ValueError(f"CSV membutuhkan minimal 10 baris sensor, diterima {len(rows)}")
                         if len(rows) > MAX_CYCLE_SAMPLES:
                             raise ValueError(f"CSV maksimal {MAX_CYCLE_SAMPLES} baris, diterima {len(rows)}")
@@ -934,10 +994,10 @@ async def handler(websocket):
                             row_mos = [float(r.get(f"mos{i}", r.get(f"mos{i}_mV", r.get(f"MOS{i}", 0.0)))) for i in range(16)]
                             recording.append(row_mos)
 
-                        await websocket.send(json.dumps({'type':'CSV_PROGRESS','stage':'fpga','progress':50,'message':'Running SNN Inference'}))
+                        await websocket.send(json.dumps({'type':'CSV_PROGRESS','stage':'fpga','progress':50,'message':'Running DGA ML Inference'}))
                         loop = asyncio.get_running_loop()
                         result = await loop.run_in_executor(
-                            None, snn_rust_inference, recording, True, 120.0
+                            None, snn_fpga_inference_safe, recording, 120.0, cmd.get('model')
                         )
                         request_end = time.monotonic()
                         result['total_latency_ms'] = round((request_end - request_t0) * 1000, 2)
@@ -958,7 +1018,7 @@ async def handler(websocket):
                         else:
                             async with inference_gate:
                                 result = await loop.run_in_executor(
-                                    None, snn_fpga_inference_safe, sensor_values
+                                    None, snn_fpga_inference_safe, sensor_values, 8.0, cmd.get('model')
                                 )
                         result['type'] = 'SNN_RESULT'
                         publish_modbus_inference(result)

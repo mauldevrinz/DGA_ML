@@ -1,0 +1,38 @@
+/*
+ * Device-tree overlay for DGA ML (SNN, RF, SVM) accelerators on KV260.
+ *
+ * fault_snn_top_0 @ 0xA0000000 (64KB)
+ * rf_fault_top_0  @ 0xA0010000 (64KB)
+ * svm_fault_top_0 @ 0xA0020000 (64KB)
+ */
+
+/dts-v1/;
+/plugin/;
+
+&fpga_full {
+    firmware-name = "xilinx/dga_kv260/dga_kv260.bin";
+    resets = <&zynqmp_reset 116>;
+};
+
+&amba {
+    #address-cells = <2>;
+    #size-cells = <2>;
+
+    fault_snn_top: fault_snn_top@A0000000 {
+        compatible = "generic-uio";
+        reg = <0x0 0xA0000000 0x0 0x10000>;
+        interrupt-parent = <&gic>;
+    };
+
+    rf_fault_top: rf_fault_top@A0010000 {
+        compatible = "generic-uio";
+        reg = <0x0 0xA0010000 0x0 0x10000>;
+        interrupt-parent = <&gic>;
+    };
+
+    svm_fault_top: svm_fault_top@A0020000 {
+        compatible = "generic-uio";
+        reg = <0x0 0xA0020000 0x0 0x10000>;
+        interrupt-parent = <&gic>;
+    };
+};

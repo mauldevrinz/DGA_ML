@@ -30,6 +30,7 @@ const Classification = () => {
   const [inferenceCount, setInferenceCount] = useState(0);
   const [history, setHistory] = useState([]);
   const [fpgaStatus, setFpgaStatus] = useState('idle'); // 'idle' | 'running' | 'error'
+  const [selectedModel, setSelectedModel] = useState('SNN');
   const [errorMsg, setErrorMsg] = useState('');
   const [csvProgress, setCsvProgress] = useState(null);
   const [csvDialog, setCsvDialog] = useState(null);
@@ -165,8 +166,8 @@ const Classification = () => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     setIsRunning(enabled);
     setFpgaStatus(enabled ? 'running' : 'idle');
-    ws.send(JSON.stringify({ type: 'SET_CYCLE_INFERENCE', enabled }));
-  }, []);
+    ws.send(JSON.stringify({ type: 'SET_CYCLE_INFERENCE', enabled, model: selectedModel }));
+  }, [selectedModel]);
 
   // Enable or disable one inference after each completed acquisition cycle.
   const toggleInference = useCallback(() => {
@@ -199,6 +200,31 @@ const Classification = () => {
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
+    if (/\.(xlsx|xls)$/i.test(file.name)) {
+      reader.onload = (evt) => {
+        const dataUrl = evt.target.result || '';
+        const excel_b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+        const sendExcel = (attempt = 0) => {
+          const csvWs = wsRef.current;
+          if (csvWs && csvWs.readyState === WebSocket.OPEN) {
+            csvModeRef.current = true;
+            csvWs.send(JSON.stringify({ type: 'SNN_CSV_INFER', excel_b64, filename: file.name, model: selectedModel }));
+            showDialog(`Excel submitted for inference: ${file.name}`);
+            return;
+          }
+          if (attempt < 10) {
+            if (!csvWs || csvWs.readyState === WebSocket.CLOSED) connectWs();
+            setTimeout(() => sendExcel(attempt + 1), 500);
+          } else {
+            showDialog('Backend WebSocket did not connect after 5 seconds. Check port 8080.');
+          }
+        };
+        sendExcel();
+      };
+      reader.readAsDataURL(file);
+      e.target.value = '';
+      return;
+    }
     reader.onload = () => {
       const lines = reader.result.split('\n').filter(l => l.trim());
       if (lines.length < 2) { showDialog('CSV is empty.'); return; }
@@ -213,7 +239,7 @@ const Classification = () => {
         const csvWs = wsRef.current;
         if (csvWs && csvWs.readyState === WebSocket.OPEN) {
           csvModeRef.current = true;
-          csvWs.send(JSON.stringify({ type: 'SNN_CSV_INFER', rows }));
+          csvWs.send(JSON.stringify({ type: 'SNN_CSV_INFER', rows, model: selectedModel }));
           showDialog(`CSV submitted for inference: ${rows.length} rows.`);
           return;
         }
@@ -310,7 +336,8 @@ const Classification = () => {
 
               const gasConfs = res.gas_confidences || {};
               const dominantGas = res.predicted_gas || '—';
-              const dominantPct = ((res.confidence || 0) * 100).toFixed(1);
+              const rawConf = res.confidence || 0;
+              const dominantPct = (rawConf > 1 ? rawConf : rawConf * 100).toFixed(1);
 
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 18 }}>
@@ -590,9 +617,27 @@ const Classification = () => {
                 <span style={{ fontSize: '12px', color: '#94a3b8' }}>IP Core</span>
                 <span style={{ fontSize: '12px', color: '#fff', fontWeight: 600 }}>SNN HLS @ 0xB0000000</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                 <span style={{ fontSize: '12px', color: '#94a3b8' }}>Model</span>
-                <span style={{ fontSize: '12px', color: '#fff', fontWeight: 600 }}>Spiking Neural Network</span>
+                <select
+                  value={selectedModel}
+                  onChange={(e) => setSelectedModel(e.target.value)}
+                  disabled={isRunning}
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    color: '#fff',
+                    backgroundColor: '#1e3a8a',
+                    border: '1px solid rgba(148, 163, 184, 0.35)',
+                    borderRadius: '6px',
+                    padding: '3px 8px',
+                    cursor: isRunning ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <option value="SNN">Spiking Neural Network (SNN - PL)</option>
+                  <option value="RF">Random Forest (RF - PL)</option>
+                  <option value="SVM">Support Vector Machine (SVM - PL)</option>
+                </select>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ fontSize: '12px', color: '#94a3b8' }}>Status</span>
@@ -633,7 +678,7 @@ const Classification = () => {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".csv"
+                accept=".csv,.xlsx,.xls"
                 style={{ display: 'none' }}
                 id="csv-upload"
                 onChange={handleCsvUpload}
@@ -744,7 +789,7 @@ const Classification = () => {
                   </span>
                   <span aria-hidden="true" style={{ color: '#94a3b8' }}>·</span>
                   <span style={{ fontSize: '16px', fontWeight: 600, color: '#ffffff', whiteSpace: 'nowrap' }}>
-                    Confidence: {(snnResult.confidence * 100).toFixed(1)}%
+                    Confidence: {(snnResult.confidence > 1 ? snnResult.confidence : snnResult.confidence * 100).toFixed(1)}%
                   </span>
                 </div>
               </>
