@@ -64,9 +64,13 @@ _GATE_CACHE = None
 def _get_gate():
     global _GATE_CACHE
     if _GATE_CACHE is None:
-        gate_path = MODELS_DIR / "novelty_gate.joblib"
-        if gate_path.exists():
-            _GATE_CACHE = joblib.load(gate_path)
+        for gate_path in (
+            PS_DIR.parent / "fault_novelty_gate.joblib",
+            MODELS_DIR / "novelty_gate.joblib",
+        ):
+            if gate_path.exists():
+                _GATE_CACHE = joblib.load(gate_path)
+                break
     return _GATE_CACHE
 
 
@@ -218,7 +222,7 @@ def infer_recording(sensor_values, model_name: str = "SNN") -> dict:
             "iec_diagnosis": {
                 "fault_code": final_label,
                 "fault_name": IEC_DESC.get(final_label, "-"),
-                "severity": {"N": "normal", "T1": "warning", "D1": "critical"}.get(final_label, "caution"),
+                "severity": {"N": "normal", "T1": "warning", "D1": "critical", "TIDAK DIKENAL": "unknown"}.get(final_label, "caution"),
                 "description": IEC_DESC.get(final_label, "-"),
             },
             "latency_ms": latency_ms,

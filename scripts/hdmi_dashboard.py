@@ -11,7 +11,7 @@ from datetime import datetime
 
 DB_PATH = "sensor_stream.db"
 LOG_PATH = "logs/serial_ws.log"
-FPGA_NODE = "/sys/firmware/devicetree/base/axi/snn_top@B0000000"
+FPGA_NODE = "/sys/firmware/devicetree/base/axi/fault_snn_top@A0000000"
 
 RESET = "\033[0m"
 BOLD = "\033[1m"
@@ -141,7 +141,7 @@ def render():
     ws_s = f"{GREEN}RUNNING{RESET}" if ws_ok else f"{RED}STOPPED{RESET}"
     inf_s = f"{GREEN}OK{RESET}" if influx_ok else f"{YELLOW}DOWN{RESET}"
 
-    out.append(f"  FPGA SNN : {fpga_s:<18} WebSocket : {ws_s:<18} InfluxDB : {inf_s}")
+    out.append(f"  FPGA PL  : {fpga_s:<18} WebSocket : {ws_s:<18} InfluxDB : {inf_s}")
     out.append(f"  CPU Load : {BOLD}{load_str:<16}{RESET} RAM : {bar(mem_pct)} ({used_mb:.0f}/{total_mb:.0f} MB)")
 
     if s:

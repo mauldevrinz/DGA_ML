@@ -166,9 +166,9 @@ def _start_feature_worker_locked(timeout):
 
 
 def warm_snn_feature_worker(timeout=60.0):
-    """Load numpy/pandas/tsfresh once during backend startup."""
-    with _feature_worker_lock:
-        _start_feature_worker_locked(timeout)
+    """Pre-load deploy_kv260 inference module and novelty gate during startup."""
+    from fpga.deploy_kv260.ps.kv260_infer import _get_gate
+    _get_gate()
 
 
 def _extract_python_features(recording, timeout):

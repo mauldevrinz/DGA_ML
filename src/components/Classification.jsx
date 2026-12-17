@@ -13,6 +13,7 @@ const GAS_ICONS   = [Zap, Flame, Activity, Droplets, Wind];
 const SEVERITY_STYLE = {
   normal:   { bg: '#10b98130', color: '#6ee7b7', label: 'NORMAL' },
   caution:  { bg: '#eab30830', color: '#fde047', label: 'CAUTION' },
+  unknown:  { bg: '#9333ea30', color: '#d8b4fe', label: 'UNKNOWN' },
   warning:  { bg: '#f9731630', color: '#fdba74', label: 'WARNING' },
   critical: { bg: '#ef444430', color: '#fca5a5', label: 'CRITICAL' },
 };
@@ -264,12 +265,14 @@ const Classification = () => {
   const activeSeveritySolid = {
     normal: { background: '#10b981', foreground: '#064e3b' },
     caution: { background: '#eab308', foreground: '#ffffff' },
+    unknown: { background: '#9333ea', foreground: '#ffffff' },
     warning: { background: '#f97316', foreground: '#431407' },
     critical: { background: '#ef4444', foreground: '#450a0a' },
   }[currentDiag?.severity] || { background: '#10b981', foreground: '#064e3b' };
   const activeFaultClassStyle = {
     normal: { background: '#15803d' },
     caution: { background: '#a16207' },
+    unknown: { background: '#6b21a8' },
     warning: { background: '#c2410c' },
     critical: { background: '#b91c1c' },
   }[currentDiag?.severity] || { background: '#15803d' };
@@ -329,6 +332,7 @@ const Classification = () => {
               const SOLID_SEV = {
                 normal:   { bg: '#10b981', color: '#ffffff', subColor: '#d1fae5', badgeBg: 'rgba(255, 255, 255, 0.25)', label: 'NORMAL', shadow: '0 4px 14px rgba(16, 185, 129, 0.4)' },
                 caution:  { bg: '#eab308', color: '#ffffff', subColor: '#fef9c3', badgeBg: 'rgba(0, 0, 0, 0.18)', label: 'CAUTION', shadow: '0 4px 14px rgba(234, 179, 8, 0.4)' },
+                unknown:  { bg: '#9333ea', color: '#ffffff', subColor: '#f3e8ff', badgeBg: 'rgba(0, 0, 0, 0.18)', label: 'UNKNOWN', shadow: '0 4px 14px rgba(147, 51, 234, 0.4)' },
                 warning:  { bg: '#f97316', color: '#ffffff', subColor: '#ffedd5', badgeBg: 'rgba(255, 255, 255, 0.25)', label: 'WARNING', shadow: '0 4px 14px rgba(249, 115, 22, 0.4)' },
                 critical: { bg: '#ef4444', color: '#ffffff', subColor: '#fee2e2', badgeBg: 'rgba(255, 255, 255, 0.25)', label: 'CRITICAL', shadow: '0 4px 14px rgba(239, 68, 68, 0.4)' },
               };
