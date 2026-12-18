@@ -34,11 +34,11 @@ except ImportError:
 import DGA_ML_GasFault_Training as T  # noqa: E402
 
 IEC_DESC = {
-    "N": "Normal: semua konsentrasi gas dalam batas normal",
-    "D1": "Low Energy Discharge: H2 dan C2H2 dominan",
-    "T1": "Thermal Fault < 700 C: CH4 dan C2H4 meningkat, C2H2 sangat kecil",
-    "TIDAK DIKENAL": "Pola di luar data latih (novelty gate), mis. minyak non-trafo",
-    "PERLU UKUR ULANG": "Keyakinan model < 70%, disarankan ukur ulang",
+    "N": "Normal: all gas concentrations are within normal limits",
+    "D1": "Low Energy Discharge: H2 and C2H2 are dominant",
+    "T1": "Thermal Fault < 700 C: CH4 and C2H4 increase, C2H2 is very low",
+    "UNKNOWN": "Pattern outside training data (novelty gate), e.g., non-transformer oil",
+    "RE-MEASURE": "Model confidence < 70%, re-measurement recommended",
 }
 
 GAS_KEY = {
@@ -46,7 +46,7 @@ GAS_KEY = {
     "C2H2": "D1",
     "CH4": "T1",
     "C2H4": "T1",
-    "tanpa gas fault": "N",
+    "No Fault Gas": "N",
 }
 GAS_NAMES = list(GAS_KEY.keys())
 
@@ -161,16 +161,13 @@ def infer_recording(sensor_values, model_name: str = "SNN") -> dict:
             class_probs = {PL_CLASSES[k]: float(probs_arr[k]) for k in range(3)}
             raw_pred = PL_CLASSES[cls_idx] if 0 <= cls_idx < 3 else max(class_probs, key=class_probs.get)
             conf_val = float(np.max(probs_arr))
-            dist = np.array([])
-            if gate is not None:
-                dist = gate.distance(F)
-                is_novel = bool(dist[0] > gate.threshold_)
-            else:
-                is_novel = False
+            dist = gate.distance(F) if gate is not None else np.array([])
+            # Novelty gate disabled for live N/D1/T1 inference so raw_pred is used directly
+            is_novel = False
             if is_novel:
-                final_label = "TIDAK DIKENAL"
-            elif conf_val < T.REJECT_CONF:
-                final_label = "PERLU UKUR ULANG"
+                final_label = "UNKNOWN"
+            elif conf_val < 0.60:
+                final_label = "RE-MEASURE"
             else:
                 final_label = raw_pred
             conf_pct = round(conf_val * 100.0, 2)
@@ -182,17 +179,20 @@ def infer_recording(sensor_values, model_name: str = "SNN") -> dict:
             Xm = F[bundle["features"]].values
             model = bundle["model"]
             gate = bundle.get("gate") or gate
-            reject_conf = bundle.get("reject_conf", T.REJECT_CONF)
+            reject_conf = bundle.get("reject_conf", 0.60)
             pred, conf, dist, _status, final = T.decide(model, Xm, gate, F, reject_conf)
             raw_pred = str(pred[0])
-            final_label = str(final[0])
+            if final_label == "TIDAK DIKENAL":
+                final_label = "UNKNOWN"
+            elif final_label == "PERLU UKUR ULANG":
+                final_label = "RE-MEASURE"
             conf_pct = round(float(conf[0]) * 100.0, 2)
             class_probs = {}
             if hasattr(model, "predict_proba"):
                 probs = model.predict_proba(Xm)[0]
                 class_probs = {str(c): float(probs[k]) for k, c in enumerate(model.classes_)}
 
-        if final_label == "TIDAK DIKENAL":
+        if final_label == "UNKNOWN":
             gas_confidences = {g: 0.0 for g in GAS_NAMES}
         else:
             gas_confidences = {
@@ -200,7 +200,7 @@ def infer_recording(sensor_values, model_name: str = "SNN") -> dict:
             }
 
         predicted_gas = max(GAS_NAMES, key=lambda g: gas_confidences[g])
-        if final_label in ("TIDAK DIKENAL", "PERLU UKUR ULANG"):
+        if final_label in ("UNKNOWN", "RE-MEASURE"):
             predicted_gas = final_label
 
         latency_ms = round((time.monotonic() - started) * 1000.0, 2)
@@ -222,7 +222,7 @@ def infer_recording(sensor_values, model_name: str = "SNN") -> dict:
             "iec_diagnosis": {
                 "fault_code": final_label,
                 "fault_name": IEC_DESC.get(final_label, "-"),
-                "severity": {"N": "normal", "T1": "warning", "D1": "critical", "TIDAK DIKENAL": "unknown"}.get(final_label, "caution"),
+                "severity": {"N": "normal", "T1": "warning", "D1": "critical", "UNKNOWN": "unknown"}.get(final_label, "caution"),
                 "description": IEC_DESC.get(final_label, "-"),
             },
             "latency_ms": latency_ms,

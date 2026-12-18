@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Play, Square, Activity, Cpu, Upload, Wifi, WifiOff, Zap, Clock, Wind, Flame, Droplets } from 'lucide-react';
 import './Classification.css';
+import { downloadInferencePdfReport } from '../utils/inferencePdfReport';
 
 // Gas composition labels — matches new training model (C2H2, C2H4, CH4, H2, OTHER)
 const GAS_NAMES   = ['C₂H₂', 'C₂H₄', 'CH₄', 'H₂', 'OTHER'];
@@ -94,6 +95,10 @@ const Classification = () => {
               setLatency(json.latency_ms);
               setFpgaStatus('running');
               setInferenceCount(prev => prev + 1);
+              downloadInferencePdfReport(json, {
+                expectedLabel: localStorage.getItem('dga_fault_label') || 'N',
+                modelName: selectedModel,
+              });
               setHistory(prev => [{
                 time: new Date().toLocaleTimeString(),
                   cycle: json.cycle,
@@ -535,7 +540,7 @@ const Classification = () => {
         <div>
           <h2 className="page-title">Real-Time DGA Classification</h2>
           <span className="app-subtitle" style={{ display: 'inline-block', marginLeft: '12px' }}>
-            SNN FPGA Inference — IEC 60599 Diagnosis
+            {selectedModel} FPGA PL Inference — IEC 60599 Diagnosis
           </span>
         </div>
         <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
@@ -608,7 +613,7 @@ const Classification = () => {
         <div className="cls-left">
           <div className="card" style={{ backgroundColor: 'var(--surface-color)' }}>
             <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Cpu size={18} /> FPGA SNN Accelerator
+              <Cpu size={18} /> FPGA PL Accelerator
             </h3>
 
             {/* FPGA Hardware info */}
@@ -619,7 +624,9 @@ const Classification = () => {
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
                 <span style={{ fontSize: '12px', color: '#94a3b8' }}>IP Core</span>
-                <span style={{ fontSize: '12px', color: '#fff', fontWeight: 600 }}>SNN HLS @ 0xB0000000</span>
+                <span style={{ fontSize: '12px', color: '#fff', fontWeight: 600 }}>
+                  {selectedModel === 'RF' ? 'rf_fault_top @ 0xA0010000' : selectedModel === 'SVM' ? 'svm_fault_top @ 0xA0020000' : 'fault_snn_top @ 0xA0000000'}
+                </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                 <span style={{ fontSize: '12px', color: '#94a3b8' }}>Model</span>
@@ -738,7 +745,7 @@ const Classification = () => {
                         {h.cycle ? `Cycle ${h.cycle}${h.cycle_sample_count ? ` · ${h.cycle_sample_count} samples` : ''}` : h.time}
                       </span>
                       <span style={{ fontWeight: 'bold', color: h.error ? '#fca5a5' : color, fontSize: '13px', flex: 1, textAlign: 'center' }}>
-                        {h.error ? 'Inference failed' : h.predicted_gas}
+                        {h.error ? 'Inference failed' : `${((h.confidence || 0) > 1 ? (h.confidence || 0) : (h.confidence || 0) * 100).toFixed(1)}%`}
                       </span>
                       <span style={{ fontSize: '11px', color: '#cbd5e1', minWidth: '55px', textAlign: 'center', fontWeight: 600 }}>
                         {faultCode}
@@ -808,7 +815,7 @@ const Classification = () => {
                   </h1>
                 </div>
                 <p className="status-conf" style={{ fontSize: '16px', color: '#cbd5e1', margin: 0, marginTop: '8px' }}>
-                  {isRunning ? 'Inference aktif; hasil akan diperbarui setelah setiap cycle selesai.' : 'Inference nonaktif — tekan Start FPGA Inference untuk mengaktifkan inference per cycle.'}
+                  {isRunning ? 'Inference active; results will update after each completed cycle.' : 'Inference inactive — press Start FPGA Inference to enable per-cycle inference.'}
                 </p>
               </>
             )}
