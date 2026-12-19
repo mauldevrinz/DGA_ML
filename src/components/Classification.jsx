@@ -4,9 +4,9 @@ import './Classification.css';
 import { downloadInferencePdfReport } from '../utils/inferencePdfReport';
 
 // Gas composition labels — matches new training model (C2H2, C2H4, CH4, H2, OTHER)
-const GAS_NAMES   = ['C₂H₂', 'C₂H₄', 'CH₄', 'H₂', 'OTHER'];
+const GAS_NAMES   = ['C₂H₂', 'C₂H₄', 'CH₄', 'H₂', 'AIR'];
 const GAS_KEYS    = ['C2H2', 'C2H4', 'CH4', 'H2', 'OTHER'];   // keys from backend JSON
-const GAS_LABELS  = ['Acetylene', 'Ethylene', 'Methane', 'Hydrogen', 'Other Gases'];
+const GAS_LABELS  = ['Acetylene', 'Ethylene', 'Methane', 'Hydrogen', 'Normal Air (Low Gas)'];
 const GAS_COLORS  = ['#ef4444', '#f97316', '#eab308', '#8b5cf6', '#10b981'];
 const GAS_ICONS   = [Zap, Flame, Activity, Droplets, Wind];
 
@@ -408,7 +408,8 @@ const Classification = () => {
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       {GAS_KEYS.map((key, idx) => {
-                        const val = gasConfs[key] || 0;
+                        const patternScore = key !== 'OTHER' ? res.gas_pattern_summary?.[key]?.pattern_similarity_score : null;
+                        const val = patternScore !== null && patternScore !== undefined ? patternScore : (key === 'OTHER' ? (gasConfs[key] || 0) : 0);
                         const isTop = key === dominantGas;
                         const color = GAS_COLORS[idx];
 
@@ -430,8 +431,8 @@ const Classification = () => {
                               }} />
                             </div>
 
-                            <span style={{ width: 45, textAlign: 'right', fontSize: 12, fontWeight: isTop ? 800 : 600, color: isTop ? '#0f172a' : '#64748b' }}>
-                              {val}%
+                            <span style={{ width: 55, textAlign: 'right', fontSize: 12, fontWeight: isTop ? 800 : 600, color: isTop ? '#0f172a' : '#64748b' }}>
+                              {key !== 'OTHER' && (patternScore === null || patternScore === undefined) ? 'N/A' : `${val.toFixed(1)}%`}
                             </span>
                           </div>
                         );
@@ -503,6 +504,64 @@ const Classification = () => {
                     </div>
 
                   </div>
+
+                  {res.gas_pattern_summary && (
+                    <div style={{
+                      marginTop: 14,
+                      backgroundColor: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: 12,
+                      padding: '12px 14px',
+                      color: '#0f172a',
+                    }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+                        <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.4, color: '#1e40af', textTransform: 'uppercase' }}>
+                          Sensor Gas Pattern Indications
+                        </span>
+                        {res.pattern_coverage && (
+                          <span style={{ fontSize: 12, fontWeight: 600, color: '#b45309' }}>
+                            {res.pattern_coverage.status}
+                            {res.pattern_coverage.coverage ? ` — ${res.pattern_coverage.coverage}` : ''}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ overflowX: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                          <thead>
+                            <tr style={{ borderBottom: '1px solid #cbd5e1', color: '#475569', textAlign: 'left' }}>
+                              <th style={{ padding: '5px 8px' }}>Gas</th>
+                              <th style={{ padding: '5px 8px' }}>Pattern Similarity Score</th>
+                              <th style={{ padding: '5px 8px' }}>Supporting Channels</th>
+                              <th style={{ padding: '5px 8px' }}>Sensor Names</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {['C2H2', 'C2H4', 'CH4', 'H2'].map((gas) => {
+                              const info = res.gas_pattern_summary[gas];
+                              if (!info) return null;
+                              const scoreText = info.pattern_similarity_score !== null && info.pattern_similarity_score !== undefined
+                                ? `${info.pattern_similarity_score.toFixed(1)} / 100`
+                                : 'Insufficient reference data';
+                              const chText = info.supported_count === null
+                                ? info.status
+                                : `${info.supported_count}/${info.comparable_count} (${info.support_pct?.toFixed(1)}%)`;
+                              const sensorsText = info.supporting_sensors?.length
+                                ? info.supporting_sensors.join(', ')
+                                : (info.supported_count === 0 ? '0 supporting channels' : '-');
+                              return (
+                                <tr key={gas} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                                  <td style={{ padding: '6px 8px', fontWeight: 700, color: '#0f172a' }}>{gas}</td>
+                                  <td style={{ padding: '6px 8px', color: '#1d4ed8', fontWeight: 600 }}>{scoreText}</td>
+                                  <td style={{ padding: '6px 8px', color: '#334155' }}>{chText}</td>
+                                  <td style={{ padding: '6px 8px', color: '#334155' }}>{sensorsText}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
 
                 </div>
               );
@@ -781,6 +840,9 @@ const Classification = () => {
                   <div style={{ fontSize: '36px', fontWeight: 900, lineHeight: 1.15, color: '#ffffff' }}>
                     {currentDiag?.fault_code || snnResult.predicted_fault || '—'}
                   </div>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#ffffff', marginTop: '6px' }}>
+                    N = Healthy Transformer Oil · T1 = Thermal Fault (&lt; 300 °C) · D1 = Low Energy Discharge
+                  </div>
                   {currentDiag?.fault_type && (
                     <div style={{ fontSize: '18px', fontWeight: 600, color: '#dbeafe', marginTop: '4px' }}>
                       {currentDiag.fault_type}
@@ -823,11 +885,20 @@ const Classification = () => {
 
           {/* DGA Class Probabilities */}
           <div className="card" style={{ marginTop: '24px', flex: 1, display: 'flex', flexDirection: 'column' }}>
-            <h3 className="card-title">Gas Composition — SNN Output {snnResult?.cycle ? `(Cycle ${snnResult.cycle})` : ''}</h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <h3 className="card-title" style={{ margin: 0 }}>Gas Composition — SNN Output {snnResult?.cycle ? `(Cycle ${snnResult.cycle})` : ''}</h3>
+              <span style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 500 }}>
+                Model confidence (%), not ppm concentration
+              </span>
+            </div>
             <div className="prob-list" style={{ marginTop: '20px' }}>
               {GAS_NAMES.map((gasName, idx) => {
+                const key = GAS_KEYS[idx];
+                const patternScore = key !== 'OTHER' ? snnResult?.gas_pattern_summary?.[key]?.pattern_similarity_score : null;
                 const raw = snnResult ? snnResult.outputs[idx] : 0;
-                const val = Math.max(0, Math.min(raw * 100, 100));
+                const val = key !== 'OTHER'
+                  ? (patternScore !== null && patternScore !== undefined ? Math.max(0, Math.min(patternScore, 100)) : 0)
+                  : Math.max(0, Math.min(raw * 100, 100));
                 const color = GAS_COLORS[idx];
                 const isTop = snnResult ? snnResult.predicted_idx === idx : false;
 
@@ -889,21 +960,144 @@ const Classification = () => {
                 border: 'none', color: activeSeveritySolid.foreground,
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <span style={{ fontSize: '13px', fontWeight: 800, letterSpacing: '0.5px', color: activeSeveritySolid.foreground }}>
+                  <span style={{ fontSize: '13px', fontWeight: 800, letterSpacing: '0.5px', color: '#ffffff' }}>
                     IEC 60599 FAULT CLASSIFICATION
                   </span>
-                  <span style={{ fontSize: '20px', fontWeight: 800, color: activeSeveritySolid.foreground }}>
+                  <span style={{ fontSize: '20px', fontWeight: 800, color: '#ffffff' }}>
                     {currentDiag.fault_code}
                   </span>
                 </div>
-                <div style={{ fontSize: '13px', lineHeight: 1.7, color: activeSeveritySolid.foreground }}>
-                  <strong>Type:</strong> {currentDiag.fault_type}<br />
-                  <strong>Description:</strong> {currentDiag.description}<br />
-                  <strong>Severity:</strong> {activeSeverity.label}
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                  gap: '12px',
+                  fontSize: '13px',
+                  lineHeight: 1.6,
+                  color: '#ffffff',
+                }}>
+                  <div style={{
+                    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+                    borderRadius: '8px',
+                    padding: '12px 14px',
+                    border: '1px solid rgba(255, 255, 255, 0.18)',
+                  }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.6px', opacity: 0.85, marginBottom: '6px' }}>
+                      Fault Details
+                    </div>
+                    <div><strong>Type:</strong> {currentDiag.fault_type || ({ N: 'Normal (Healthy Oil)', T1: 'Thermal Fault (< 300 °C)', D1: 'Low Energy Discharge' }[String(currentDiag.fault_code || '').toUpperCase()]) || currentDiag.fault_code || '—'}</div>
+                    <div><strong>Description:</strong> {currentDiag.description}</div>
+                    <div style={{ marginTop: '6px' }}>
+                      <strong>Severity:</strong>{' '}
+                      <span style={{
+                        display: 'inline-block',
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        backgroundColor: 'rgba(255, 255, 255, 0.22)',
+                        fontWeight: 700,
+                        fontSize: '11px',
+                      }}>
+                        {activeSeverity.label}
+                      </span>
+                    </div>
+                  </div>
+                  {(() => {
+                    const code = String(currentDiag.fault_code || '').toUpperCase();
+                    const guidance = {
+                      N: {
+                        indication: 'Normal operation; no abnormal thermal or electrical stress detected.',
+                        maintenance: 'Continue routine DGA monitoring and scheduled annual oil sampling.',
+                      },
+                      T1: {
+                        indication: 'Low-temperature overheating (< 300 °C), e.g., overloaded windings, blocked oil cooling ducts, or poor bolted contact.',
+                        maintenance: 'Inspect cooling system/radiators, check load current balance, and schedule follow-up DGA & thermography.',
+                      },
+                      D1: {
+                        indication: 'Low-energy electrical discharge (sparking/partial discharge), e.g., floating metal parts, bad tap-changer contacts, or insulation tracking.',
+                        maintenance: 'Schedule urgent offline electrical inspection (tap-changer, bushings, core ground) and repeat DGA immediately.',
+                      },
+                    }[code];
+                    if (!guidance) return null;
+                    return (
+                      <div style={{
+                        backgroundColor: 'rgba(255, 255, 255, 0.12)',
+                        borderRadius: '8px',
+                        padding: '12px 14px',
+                        border: '1px solid rgba(255, 255, 255, 0.18)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}>
+                        <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.6px', opacity: 0.85 }}>
+                          Diagnostic & Action
+                        </div>
+                        <div><strong>Indication:</strong> {guidance.indication}</div>
+                        <div><strong>Recommended Maintenance:</strong> {guidance.maintenance}</div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             );
           })()}
+
+          {/* Sensor Gas Pattern Indications & Reference Coverage */}
+          {snnResult?.gas_pattern_summary && (
+            <div style={{
+              marginTop: '14px',
+              backgroundColor: '#0f172a',
+              border: '1px solid #1e293b',
+              borderRadius: '10px',
+              padding: '14px 16px',
+              color: '#e2e8f0',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                <span style={{ fontSize: '12px', fontWeight: 700, letterSpacing: '0.5px', color: '#93c5fd', textTransform: 'uppercase' }}>
+                  Sensor Gas Pattern Indications
+                </span>
+                {snnResult.pattern_coverage && (
+                  <span style={{ fontSize: '12px', fontWeight: 600, color: '#fbbf24' }}>
+                    {snnResult.pattern_coverage.status}
+                    {snnResult.pattern_coverage.coverage ? ` — ${snnResult.pattern_coverage.coverage}` : ''}
+                  </span>
+                )}
+              </div>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #334155', color: '#94a3b8', textAlign: 'left' }}>
+                      <th style={{ padding: '6px 8px' }}>Gas</th>
+                      <th style={{ padding: '6px 8px' }}>Pattern Similarity Score</th>
+                      <th style={{ padding: '6px 8px' }}>Supporting Channels</th>
+                      <th style={{ padding: '6px 8px' }}>Sensor Names</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {['C2H2', 'C2H4', 'CH4', 'H2'].map((gas) => {
+                      const info = snnResult.gas_pattern_summary[gas];
+                      if (!info) return null;
+                      const scoreText = info.pattern_similarity_score !== null && info.pattern_similarity_score !== undefined
+                        ? `${info.pattern_similarity_score.toFixed(1)} / 100`
+                        : 'Insufficient reference data';
+                      const chText = info.supported_count === null
+                        ? info.status
+                        : `${info.supported_count}/${info.comparable_count} (${info.support_pct?.toFixed(1)}%)`;
+                      const sensorsText = info.supporting_sensors?.length
+                        ? info.supporting_sensors.join(', ')
+                        : (info.supported_count === 0 ? '0 supporting channels' : '-');
+                      return (
+                        <tr key={gas} style={{ borderBottom: '1px solid #1e293b' }}>
+                          <td style={{ padding: '7px 8px', fontWeight: 700, color: '#f8fafc' }}>{gas}</td>
+                          <td style={{ padding: '7px 8px', color: '#93c5fd', fontWeight: 600 }}>{scoreText}</td>
+                          <td style={{ padding: '7px 8px', color: '#cbd5e1' }}>{chText}</td>
+                          <td style={{ padding: '7px 8px', color: '#cbd5e1' }}>{sensorsText}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

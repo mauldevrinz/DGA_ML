@@ -791,7 +791,7 @@ def generate_gnuplot_graph(data, baselines, session_name, sensor_names):
 _selected_model = "RF"
 
 
-def snn_fpga_inference_safe(sensor_values, timeout=8.0, model_name=None):
+def snn_fpga_inference_safe(sensor_values, timeout=8.0, model_name=None, use_novelty_gate=False):
     recording = sensor_values
     if not (isinstance(recording, list) and recording and isinstance(recording[0], list)):
         update_sensor_history(sensor_values)
@@ -800,7 +800,7 @@ def snn_fpga_inference_safe(sensor_values, timeout=8.0, model_name=None):
     if len(recording) < 10:
         return {"ok": False, "error": f"Inference requires at least 10 sensor frames; received {len(recording)}"}
     from fpga.deploy_kv260.ps.kv260_infer import infer_recording
-    return infer_recording(recording, model_name=model_name or _selected_model)
+    return infer_recording(recording, model_name=model_name or _selected_model, use_novelty_gate=use_novelty_gate)
 
 async def handler(websocket):
     global setpoint, fuzzy_controller, phase_active, phase_owner, phase_task
@@ -997,7 +997,7 @@ async def handler(websocket):
                         await websocket.send(json.dumps({'type':'CSV_PROGRESS','stage':'fpga','progress':50,'message':'Running DGA ML Inference'}))
                         loop = asyncio.get_running_loop()
                         result = await loop.run_in_executor(
-                            None, snn_fpga_inference_safe, recording, 120.0, cmd.get('model')
+                            None, snn_fpga_inference_safe, recording, 120.0, cmd.get('model'), True
                         )
                         request_end = time.monotonic()
                         result['total_latency_ms'] = round((request_end - request_t0) * 1000, 2)

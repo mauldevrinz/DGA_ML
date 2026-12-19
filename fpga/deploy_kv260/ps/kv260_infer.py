@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Live & CSV inference wrapper for fpga/deploy_kv260 models (RF, SVM)."""
+import json
 import mmap
 import os
 import struct
@@ -59,6 +60,126 @@ PL_ADDR_MAP = {
 PL_CLASSES = ("D1", "N", "T1")
 _BUNDLE_CACHE = {}
 _GATE_CACHE = None
+_GAS_REF_CACHE = None
+
+
+def _get_gas_ref():
+    global _GAS_REF_CACHE
+    if _GAS_REF_CACHE is None:
+        ref_path = PS_DIR.parent / "gas_reference.json"
+        if ref_path.exists():
+            _GAS_REF_CACHE = json.loads(ref_path.read_text(encoding="utf-8"))
+    return _GAS_REF_CACHE
+
+
+def compute_sensor_patterns(feat_dict: dict, gas_ref: dict | None):
+    """Compare per-channel R against empirical gas reference (P10, median, P90) vs AIR."""
+    target_gases = ("C2H2", "C2H4", "CH4", "H2")
+    if not gas_ref or "bounds" not in gas_ref:
+        channels = [f"R{i}" for i in range(T.N_MOS) if f"R{i}" in feat_dict]
+        summary = {
+            g: {
+                "supported_count": None,
+                "comparable_count": 0,
+                "support_pct": None,
+                "supporting_sensors": [],
+                "pattern_similarity_score": None,
+                "indication_confidence": None,
+                "status": "Insufficient reference data",
+            }
+            for g in target_gases
+        }
+        details = [
+            {
+                "channel": col,
+                "sensor": T.SENSOR[int(col[1:])],
+                "response_pct": round(100.0 * float(feat_dict[col]), 2),
+                "supported_gases": [],
+            }
+            for col in channels
+        ]
+        return summary, details
+
+    bounds = gas_ref["bounds"]
+    channels = gas_ref.get("channels") or [f"R{i}" for i in range(T.N_MOS)]
+    sensors_map = gas_ref.get("sensors") or {col: T.SENSOR[int(col[1:])] for col in channels}
+    air_bounds = bounds.get("AIR", {})
+    indications = {col: [] for col in channels}
+    summary = {}
+
+    for gas in target_gases:
+        g_bounds = bounds.get(gas, {})
+        support = []
+        comparable = 0
+        for col in channels:
+            r_val = feat_dict.get(col)
+            gb = g_bounds.get(col)
+            ab = air_bounds.get(col)
+            if r_val is None or np.isnan(r_val) or not gb or not ab:
+                continue
+            comparable += 1
+            if gb["p10"] <= r_val <= gb["p90"]:
+                above = gb["median"] > ab["p90"] and r_val > ab["p90"]
+                below = gb["median"] < ab["p10"] and r_val < ab["p10"]
+                if above or below:
+                    indications[col].append(gas)
+                    support.append(f"{sensors_map[col]} (R={r_val:+.1%})")
+
+        # Independent pattern similarity score (0-100): 100 * exp(-mean(|R - median| / max(p90 - p10, 1e-6)))
+        dists = []
+        for col in channels:
+            r_val = feat_dict.get(col)
+            gb = g_bounds.get(col)
+            if r_val is None or np.isnan(r_val) or not gb:
+                continue
+            scale = max(float(gb["p90"]) - float(gb["p10"]), 1e-6)
+            dists.append(abs(float(r_val) - float(gb["median"])) / scale)
+        sim_score = round(100.0 * float(np.exp(-np.mean(dists))), 1) if dists else None
+
+        count = len(support) if comparable > 0 else None
+        summary[gas] = {
+            "supported_count": count,
+            "comparable_count": comparable,
+            "support_pct": round(100.0 * count / comparable, 1) if comparable > 0 else None,
+            "supporting_sensors": support,
+            "pattern_similarity_score": sim_score,
+            "indication_confidence": None,  # Not calibrated: requires labeled oil/mixture dataset
+            "status": "ok" if comparable > 0 else "Insufficient reference data",
+        }
+
+    details = [
+        {
+            "channel": col,
+            "sensor": sensors_map.get(col, T.SENSOR[int(col[1:])]),
+            "response_pct": round(100.0 * float(feat_dict[col]), 2) if col in feat_dict else None,
+            "supported_gases": indications[col],
+        }
+        for col in channels
+    ]
+    return summary, details
+
+
+def summarize_pattern_coverage(fault: str, gas_summary: dict):
+    """Summarize reference pattern coverage for D1 (H2, C2H2) and T1 (CH4, C2H4)."""
+    if fault == "N":
+        return {"status": "Not applicable for N (only D1 and T1)", "coverage": None, "supported": []}
+    targets = [g for g, label in GAS_KEY.items() if label == fault]
+    if not targets:
+        return {"status": "Not yet evaluated: fault decision uncertain", "coverage": None, "supported": []}
+    if any(gas_summary.get(g, {}).get("supported_count") is None for g in targets):
+        return {"status": "Not yet evaluated: insufficient reference data", "coverage": None, "supported": []}
+    supported = [g for g in targets if gas_summary[g]["supported_count"] > 0]
+    if len(supported) == len(targets):
+        status = "All reference patterns supported"
+    elif supported:
+        status = "Partial reference patterns supported"
+    else:
+        status = "No reference patterns supported yet"
+    return {
+        "status": status,
+        "coverage": f"{len(supported)}/{len(targets)} ({', '.join(supported) or '-'})",
+        "supported": supported,
+    }
 
 
 def _get_gate():
@@ -119,7 +240,7 @@ def _infer_pl(feat_vec, model_name: str):
         os.close(fd)
 
 
-def infer_recording(sensor_values, model_name: str = "SNN") -> dict:
+def infer_recording(sensor_values, model_name: str = "SNN", use_novelty_gate: bool = False) -> dict:
     """Run deploy_kv260 inference on a 2D list of sensor frames (N x >=12)."""
     started = time.monotonic()
     try:
@@ -162,8 +283,7 @@ def infer_recording(sensor_values, model_name: str = "SNN") -> dict:
             raw_pred = PL_CLASSES[cls_idx] if 0 <= cls_idx < 3 else max(class_probs, key=class_probs.get)
             conf_val = float(np.max(probs_arr))
             dist = gate.distance(F) if gate is not None else np.array([])
-            # Novelty gate disabled for live N/D1/T1 inference so raw_pred is used directly
-            is_novel = False
+            is_novel = bool(dist[0] > gate.threshold_) if (use_novelty_gate and gate is not None and len(dist)) else False
             if is_novel:
                 final_label = "UNKNOWN"
             elif conf_val < 0.60:
@@ -229,6 +349,11 @@ def infer_recording(sensor_values, model_name: str = "SNN") -> dict:
             "feature_latency_ms": feature_ms,
             "sample_count": len(arr),
         }
+        gas_pattern_summary, sensor_pattern_details = compute_sensor_patterns(feat_dict, _get_gas_ref())
+        pattern_coverage = summarize_pattern_coverage(final_label, gas_pattern_summary)
+        res["gas_pattern_summary"] = gas_pattern_summary
+        res["sensor_pattern_details"] = sensor_pattern_details
+        res["pattern_coverage"] = pattern_coverage
         if gate is not None and len(dist):
             res["novelty_distance"] = round(float(dist[0]), 2)
             res["novelty_threshold"] = round(float(gate.threshold_), 2)
