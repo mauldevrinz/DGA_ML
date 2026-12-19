@@ -14,9 +14,65 @@ const GAS_ICONS   = [Zap, Flame, Activity, Droplets, Wind];
 const SEVERITY_STYLE = {
   normal:   { bg: '#10b98130', color: '#6ee7b7', label: 'NORMAL' },
   caution:  { bg: '#eab30830', color: '#fde047', label: 'CAUTION' },
-  unknown:  { bg: '#9333ea30', color: '#d8b4fe', label: 'UNKNOWN' },
+  unknown:  { bg: '#9333ea30', color: '#d8b4fe', label: 'Non-Transformer Oil Detected' },
   warning:  { bg: '#f9731630', color: '#fdba74', label: 'WARNING' },
   critical: { bg: '#ef444430', color: '#fca5a5', label: 'CRITICAL' },
+};
+
+const GAS_DISPLAY_LABELS = {
+  C2H2: 'C₂H₂',
+  C2H4: 'C₂H₄',
+  CH4: 'CH₄',
+  H2: 'H₂',
+};
+
+const FAULT_DISPLAY_NAMES = {
+  N: 'Normal',
+  T1: 'Thermal fault',
+  D1: 'Low-energy discharge',
+  UNKNOWN: 'Out-of-Distribution Sample',
+  'RE-MEASURE': 'Re-measure',
+};
+
+const FAULT_REFERENCE_GASES = {
+  T1: ['CH4', 'C2H4'],
+  D1: ['H2', 'C2H2'],
+};
+
+const formatFaultConfidence = (raw) => {
+  if (raw === null || raw === undefined || Number.isNaN(Number(raw))) return null;
+  const num = Number(raw);
+  const pct = num <= 1 ? num * 100 : num;
+  return `${pct.toFixed(2)}%`;
+};
+
+const formatPatternCoverageText = (fault, patternCoverage, gasSummary) => {
+  if (fault === 'N') {
+    return 'Reference-pattern coverage does not apply to N.';
+  }
+  if (fault === 'UNKNOWN' || fault === 'RE-MEASURE') {
+    return patternCoverage?.status || 'Unassessed (fault decision rejected).';
+  }
+  const refs = FAULT_REFERENCE_GASES[fault];
+  if (!refs) {
+    return patternCoverage?.status || 'Reference-pattern coverage unavailable.';
+  }
+  const hasAnyComparable = refs.some((g) => (gasSummary?.[g]?.comparable_count ?? 0) > 0);
+  if (!hasAnyComparable) {
+    return patternCoverage?.status || 'Insufficient reference data.';
+  }
+  const refText = refs.map((g) => GAS_DISPLAY_LABELS[g]).join(', ');
+  const supportedRefs = refs.filter((g) => (gasSummary?.[g]?.supported_count ?? 0) > 0);
+  const otherSupported = ['C2H2', 'C2H4', 'CH4', 'H2'].filter(
+    (g) => !refs.includes(g) && (gasSummary?.[g]?.supported_count ?? 0) > 0
+  );
+  const supportedText = supportedRefs.length
+    ? ` (${supportedRefs.map((g) => GAS_DISPLAY_LABELS[g]).join(', ')})`
+    : '';
+  const otherText = otherSupported.length
+    ? ` Other supported: ${otherSupported.map((g) => GAS_DISPLAY_LABELS[g]).join(', ')}.`
+    : '';
+  return `Reference patterns for ${fault}: ${refText}. Supported: ${supportedRefs.length}/${refs.length}${supportedText}.${otherText}`;
 };
 
 const Classification = () => {
@@ -337,7 +393,7 @@ const Classification = () => {
               const SOLID_SEV = {
                 normal:   { bg: '#10b981', color: '#ffffff', subColor: '#d1fae5', badgeBg: 'rgba(255, 255, 255, 0.25)', label: 'NORMAL', shadow: '0 4px 14px rgba(16, 185, 129, 0.4)' },
                 caution:  { bg: '#eab308', color: '#ffffff', subColor: '#fef9c3', badgeBg: 'rgba(0, 0, 0, 0.18)', label: 'CAUTION', shadow: '0 4px 14px rgba(234, 179, 8, 0.4)' },
-                unknown:  { bg: '#9333ea', color: '#ffffff', subColor: '#f3e8ff', badgeBg: 'rgba(0, 0, 0, 0.18)', label: 'UNKNOWN', shadow: '0 4px 14px rgba(147, 51, 234, 0.4)' },
+                unknown:  { bg: '#9333ea', color: '#ffffff', subColor: '#f3e8ff', badgeBg: 'rgba(0, 0, 0, 0.18)', label: 'Non-Transformer Oil Detected', shadow: '0 4px 14px rgba(147, 51, 234, 0.4)' },
                 warning:  { bg: '#f97316', color: '#ffffff', subColor: '#ffedd5', badgeBg: 'rgba(255, 255, 255, 0.25)', label: 'WARNING', shadow: '0 4px 14px rgba(249, 115, 22, 0.4)' },
                 critical: { bg: '#ef4444', color: '#ffffff', subColor: '#fee2e2', badgeBg: 'rgba(255, 255, 255, 0.25)', label: 'CRITICAL', shadow: '0 4px 14px rgba(239, 68, 68, 0.4)' },
               };
@@ -352,6 +408,7 @@ const Classification = () => {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 18 }}>
 
                   {/* 1. OIL FAULT CLASSIFICATION CARD (SOLID COLOR + WHITE TEXT) */}
+                  {/* 1. OIL FAULT PREDICTION CARD */}
                   <div style={{
                     padding: '18px 22px',
                     borderRadius: 16,
@@ -364,18 +421,15 @@ const Classification = () => {
                   }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.2, color: sevInfo.subColor, textTransform: 'uppercase' }}>
-                        Oil Fault Classification
+                        Oil Fault Prediction
                       </span>
-                      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                        <span style={{ fontSize: 30, fontWeight: 900, color: '#ffffff', letterSpacing: '-0.5px' }}>
-                          {fault}
-                        </span>
-                        <span style={{ fontSize: 15, fontWeight: 700, color: '#ffffff', opacity: 0.95 }}>
-                          ({diag.fault_type || 'No Fault'})
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: 28, fontWeight: 900, color: '#ffffff', letterSpacing: '-0.5px' }}>
+                          {fault} · {FAULT_DISPLAY_NAMES[fault] || fault}
                         </span>
                       </div>
-                      <span style={{ fontSize: 13, color: sevInfo.subColor, marginTop: 2, fontWeight: 500 }}>
-                        {diag.description || 'Transformer oil condition is normal'}
+                      <span style={{ fontSize: 13, color: sevInfo.subColor, marginTop: 2, fontWeight: 600 }}>
+                        {fault} · {res.model || selectedModel} score {formatFaultConfidence(res.confidence) ?? '—'}
                       </span>
                     </div>
 
@@ -395,48 +449,61 @@ const Classification = () => {
                     </div>
                   </div>
 
-                  {/* 2. DISSOLVED GAS COMPOSITION (SNN OUTPUT) */}
-                  <div style={{ padding: '16px 20px', borderRadius: 16, backgroundColor: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                      <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, color: '#64748b', textTransform: 'uppercase' }}>
-                        Dissolved Gas Composition (SNN Output)
+                  {/* 2. GAS INDICATIONS FROM SENSOR PATTERNS */}
+                  <div style={{
+                    padding: '16px 20px',
+                    borderRadius: 16,
+                    backgroundColor: '#f8fafc',
+                    border: '1px solid #e2e8f0',
+                    color: '#0f172a',
+                    display: fault === 'UNKNOWN' ? 'none' : undefined,
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+                      <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.4, color: '#1e40af', textTransform: 'uppercase' }}>
+                        Gas Indications from Sensor Patterns
                       </span>
-                      <span style={{ fontSize: 12, color: '#0284c7', fontWeight: 700 }}>
-                        Dominant: <strong>{dominantGas} ({dominantPct}%)</strong>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: '#b45309' }}>
+                        {formatPatternCoverageText(fault, res.pattern_coverage, res.gas_pattern_summary)}
                       </span>
                     </div>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      {GAS_KEYS.map((key, idx) => {
-                        const patternScore = key !== 'OTHER' ? res.gas_pattern_summary?.[key]?.pattern_similarity_score : null;
-                        const val = patternScore !== null && patternScore !== undefined ? patternScore : (key === 'OTHER' ? (gasConfs[key] || 0) : 0);
-                        const isTop = key === dominantGas;
-                        const color = GAS_COLORS[idx];
-
-                        return (
-                          <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                            <div style={{ width: 68 }}>
-                              <span style={{ fontSize: 13, fontWeight: isTop ? 800 : 600, color: isTop ? '#0f172a' : '#64748b' }}>
-                                {GAS_NAMES[idx]}
-                              </span>
-                            </div>
-
-                            <div style={{ flex: 1, height: 8, backgroundColor: '#e2e8f0', borderRadius: 99, overflow: 'hidden' }}>
-                              <div style={{
-                                width: `${Math.min(100, Math.max(0, val))}%`,
-                                height: '100%',
-                                backgroundColor: color,
-                                borderRadius: 99,
-                                transition: 'width 0.4s ease',
-                              }} />
-                            </div>
-
-                            <span style={{ width: 55, textAlign: 'right', fontSize: 12, fontWeight: isTop ? 800 : 600, color: isTop ? '#0f172a' : '#64748b' }}>
-                              {key !== 'OTHER' && (patternScore === null || patternScore === undefined) ? 'N/A' : `${val.toFixed(1)}%`}
-                            </span>
-                          </div>
-                        );
-                      })}
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                        <thead>
+                          <tr style={{ borderBottom: '1px solid #cbd5e1', color: '#475569', textAlign: 'left' }}>
+                            <th style={{ padding: '5px 8px' }}>Gas</th>
+                            <th style={{ padding: '5px 8px' }}>Pattern similarity</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {['C2H2', 'C2H4', 'CH4', 'H2'].map((gas, idx) => {
+                            const info = res.gas_pattern_summary?.[gas];
+                            const score = info?.pattern_similarity_score;
+                            const hasScore = score !== null && score !== undefined;
+                            const scoreText = hasScore ? `${Number(score).toFixed(1)}/100` : '—';
+                            return (
+                              <tr key={gas} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                                <td style={{ padding: '8px', fontWeight: 700, color: '#0f172a' }}>{GAS_DISPLAY_LABELS[gas]}</td>
+                                <td style={{ padding: '8px', minWidth: 160 }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                    <div style={{ flex: 1, height: 8, backgroundColor: '#e2e8f0', borderRadius: 99, overflow: 'hidden' }}>
+                                      <div style={{
+                                        width: `${hasScore ? Math.min(100, Math.max(0, Number(score))) : 0}%`,
+                                        height: '100%',
+                                        backgroundColor: GAS_COLORS[idx],
+                                        borderRadius: 99,
+                                        transition: 'width 0.4s ease',
+                                      }} />
+                                    </div>
+                                    <span style={{ width: 60, textAlign: 'right', color: '#1d4ed8', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                                      {scoreText}
+                                    </span>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
 
@@ -461,7 +528,7 @@ const Classification = () => {
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                           <span>Execution Engine:</span>
                           <strong style={{ color: res.mode === 'hw' ? '#15803d' : '#b45309' }}>
-                            {res.mode === 'hw' ? 'FPGA hardware' : `Software fallback (${res.mode || 'unknown'})`}
+                            {res.mode === 'hw' ? 'FPGA hardware' : `PS / Linux (${res.mode || 'sw'})`}
                           </strong>
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #e2e8f0', paddingTop: 4, marginTop: 2 }}>
@@ -504,64 +571,6 @@ const Classification = () => {
                     </div>
 
                   </div>
-
-                  {res.gas_pattern_summary && (
-                    <div style={{
-                      marginTop: 14,
-                      backgroundColor: '#f8fafc',
-                      border: '1px solid #e2e8f0',
-                      borderRadius: 12,
-                      padding: '12px 14px',
-                      color: '#0f172a',
-                    }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
-                        <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.4, color: '#1e40af', textTransform: 'uppercase' }}>
-                          Sensor Gas Pattern Indications
-                        </span>
-                        {res.pattern_coverage && (
-                          <span style={{ fontSize: 12, fontWeight: 600, color: '#b45309' }}>
-                            {res.pattern_coverage.status}
-                            {res.pattern_coverage.coverage ? ` — ${res.pattern_coverage.coverage}` : ''}
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ overflowX: 'auto' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                          <thead>
-                            <tr style={{ borderBottom: '1px solid #cbd5e1', color: '#475569', textAlign: 'left' }}>
-                              <th style={{ padding: '5px 8px' }}>Gas</th>
-                              <th style={{ padding: '5px 8px' }}>Pattern Similarity Score</th>
-                              <th style={{ padding: '5px 8px' }}>Supporting Channels</th>
-                              <th style={{ padding: '5px 8px' }}>Sensor Names</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {['C2H2', 'C2H4', 'CH4', 'H2'].map((gas) => {
-                              const info = res.gas_pattern_summary[gas];
-                              if (!info) return null;
-                              const scoreText = info.pattern_similarity_score !== null && info.pattern_similarity_score !== undefined
-                                ? `${info.pattern_similarity_score.toFixed(1)} / 100`
-                                : 'Insufficient reference data';
-                              const chText = info.supported_count === null
-                                ? info.status
-                                : `${info.supported_count}/${info.comparable_count} (${info.support_pct?.toFixed(1)}%)`;
-                              const sensorsText = info.supporting_sensors?.length
-                                ? info.supporting_sensors.join(', ')
-                                : (info.supported_count === 0 ? '0 supporting channels' : '-');
-                              return (
-                                <tr key={gas} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                                  <td style={{ padding: '6px 8px', fontWeight: 700, color: '#0f172a' }}>{gas}</td>
-                                  <td style={{ padding: '6px 8px', color: '#1d4ed8', fontWeight: 600 }}>{scoreText}</td>
-                                  <td style={{ padding: '6px 8px', color: '#334155' }}>{chText}</td>
-                                  <td style={{ padding: '6px 8px', color: '#334155' }}>{sensorsText}</td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
 
                 </div>
               );
@@ -635,7 +644,7 @@ const Classification = () => {
               <Cpu size={14} color={snnResult.mode === 'hw' ? '#10b981' : '#facc15'} />
               <span style={{ color: '#fff', fontSize: '12px' }}>
                 Engine: <strong style={{ color: snnResult.mode === 'hw' ? '#10b981' : '#facc15' }}>
-                  {snnResult.mode === 'hw' ? 'FPGA' : `Software fallback (${snnResult.mode})`}
+                  {snnResult.mode === 'hw' ? 'FPGA' : `PS / Linux (${snnResult.mode || 'sw'})`}
                 </strong>
               </span>
             </div>
@@ -684,7 +693,13 @@ const Classification = () => {
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
                 <span style={{ fontSize: '12px', color: '#94a3b8' }}>IP Core</span>
                 <span style={{ fontSize: '12px', color: '#fff', fontWeight: 600 }}>
-                  {selectedModel === 'RF' ? 'rf_fault_top @ 0xA0010000' : selectedModel === 'SVM' ? 'svm_fault_top @ 0xA0020000' : 'fault_snn_top @ 0xA0000000'}
+                  {selectedModel.endsWith('_PS')
+                    ? `Linux CPU (PS) — model_${selectedModel.replace('_PS', '')}.joblib`
+                    : selectedModel === 'RF'
+                      ? 'rf_fault_top @ 0xA0010000'
+                      : selectedModel === 'SVM'
+                        ? 'svm_fault_top @ 0xA0020000'
+                        : 'fault_snn_top @ 0xA0000000'}
                 </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
@@ -707,6 +722,9 @@ const Classification = () => {
                   <option value="SNN">Spiking Neural Network (SNN - PL)</option>
                   <option value="RF">Random Forest (RF - PL)</option>
                   <option value="SVM">Support Vector Machine (SVM - PL)</option>
+                  <option value="SNN_PS">Spiking Neural Network (SNN - PS)</option>
+                  <option value="RF_PS">Random Forest (RF - PS)</option>
+                  <option value="SVM_PS">Support Vector Machine (SVM - PS)</option>
                 </select>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -829,44 +847,24 @@ const Classification = () => {
             border: `2px solid ${snnResult ? activeFaultClassStyle.background : 'rgba(35, 63, 124, 0.4)'}`,
             transition: 'border-color 0.3s ease',
           }}>
-            {snnResult ? (
-              <>
-                <div style={{
-                  width: '100%', maxWidth: '680px', textAlign: 'center',
-                }}>
+            {snnResult ? (() => {
+              const liveFault = currentDiag?.fault_code || snnResult.predicted_fault || '—';
+              const liveModel = snnResult.model || selectedModel;
+              const liveConf = formatFaultConfidence(snnResult.confidence) ?? '—';
+              return (
+                <div style={{ width: '100%', maxWidth: '680px', textAlign: 'center' }}>
                   <div style={{ fontSize: '11px', fontWeight: 800, letterSpacing: '1.4px', color: '#94a3b8', marginBottom: '7px' }}>
-                    FAULT CLASS
+                    OIL FAULT PREDICTION
                   </div>
-                  <div style={{ fontSize: '36px', fontWeight: 900, lineHeight: 1.15, color: '#ffffff' }}>
-                    {currentDiag?.fault_code || snnResult.predicted_fault || '—'}
+                  <div style={{ fontSize: '32px', fontWeight: 900, lineHeight: 1.15, color: '#ffffff' }}>
+                    {liveFault} · {FAULT_DISPLAY_NAMES[liveFault] || liveFault}
                   </div>
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#ffffff', marginTop: '6px' }}>
-                    N = Healthy Transformer Oil · T1 = Thermal Fault (&lt; 300 °C) · D1 = Low Energy Discharge
+                  <div style={{ fontSize: '15px', fontWeight: 700, color: '#dbeafe', marginTop: '10px' }}>
+                    {liveFault} · {liveModel} score {liveConf}
                   </div>
-                  {currentDiag?.fault_type && (
-                    <div style={{ fontSize: '18px', fontWeight: 600, color: '#dbeafe', marginTop: '4px' }}>
-                      {currentDiag.fault_type}
-                    </div>
-                  )}
                 </div>
-                <div style={{
-                  width: '100%', maxWidth: '680px', display: 'flex', alignItems: 'center',
-                  justifyContent: 'center', gap: '8px', flexWrap: 'wrap', textAlign: 'center',
-                  paddingTop: '14px', borderTop: '1px solid rgba(255,255,255,0.12)',
-                }}>
-                  <span style={{ fontSize: '16px', fontWeight: 700, color: '#ffffff' }}>
-                    Dominant Gas:
-                  </span>
-                  <span style={{ fontSize: '16px', fontWeight: 800, color: '#ffffff' }}>
-                    {topGasIdx === 4 ? GAS_LABELS[topGasIdx] : `${GAS_NAMES[topGasIdx]} — ${GAS_LABELS[topGasIdx]}`}
-                  </span>
-                  <span aria-hidden="true" style={{ color: '#94a3b8' }}>·</span>
-                  <span style={{ fontSize: '16px', fontWeight: 600, color: '#ffffff', whiteSpace: 'nowrap' }}>
-                    Confidence: {(snnResult.confidence > 1 ? snnResult.confidence : snnResult.confidence * 100).toFixed(1)}%
-                  </span>
-                </div>
-              </>
-            ) : (
+              );
+            })() : (
               <>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
                   <div className="status-indicator" style={{
@@ -883,72 +881,67 @@ const Classification = () => {
             )}
           </div>
 
-          {/* DGA Class Probabilities */}
-          <div className="card" style={{ marginTop: '24px', flex: 1, display: 'flex', flexDirection: 'column' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              <h3 className="card-title" style={{ margin: 0 }}>Gas Composition — SNN Output {snnResult?.cycle ? `(Cycle ${snnResult.cycle})` : ''}</h3>
-              <span style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 500 }}>
-                Model confidence (%), not ppm concentration
-              </span>
+          {/* Gas Indications from Sensor Patterns */}
+          <div className="card" style={{ marginTop: '24px', flex: 1, display: (currentDiag?.fault_code || snnResult?.predicted_fault) === 'UNKNOWN' ? 'none' : 'flex', flexDirection: 'column' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
+              <h3 className="card-title" style={{ margin: 0 }}>
+                Gas Indications from Sensor Patterns {snnResult?.cycle ? `(Cycle ${snnResult.cycle})` : ''}
+              </h3>
+              {snnResult && (
+                <span style={{ fontSize: '12px', fontWeight: 600, color: '#fbbf24' }}>
+                  {formatPatternCoverageText(
+                    currentDiag?.fault_code || snnResult.predicted_fault || 'UNKNOWN',
+                    snnResult.pattern_coverage,
+                    snnResult.gas_pattern_summary
+                  )}
+                </span>
+              )}
             </div>
-            <div className="prob-list" style={{ marginTop: '20px' }}>
-              {GAS_NAMES.map((gasName, idx) => {
-                const key = GAS_KEYS[idx];
-                const patternScore = key !== 'OTHER' ? snnResult?.gas_pattern_summary?.[key]?.pattern_similarity_score : null;
-                const raw = snnResult ? snnResult.outputs[idx] : 0;
-                const val = key !== 'OTHER'
-                  ? (patternScore !== null && patternScore !== undefined ? Math.max(0, Math.min(patternScore, 100)) : 0)
-                  : Math.max(0, Math.min(raw * 100, 100));
-                const color = GAS_COLORS[idx];
-                const isTop = snnResult ? snnResult.predicted_idx === idx : false;
-
-                return (
-                  <div key={gasName} className="prob-item" style={{ marginBottom: '16px' }}>
-                    <div className="prob-info" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                      <span style={{
-                        fontWeight: isTop ? '700' : '500',
-                        color: isTop ? color : 'var(--text-primary)',
-                        fontSize: '14px',
-                        display: 'flex', alignItems: 'center', gap: '6px',
-                      }}>
-                        {gasName}
-                        <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 400 }}>
-                          ({GAS_LABELS[idx]})
-                        </span>
-                        {isTop && snnResult && (
-                          <span style={{
-                            fontSize: '10px', backgroundColor: color + '30', color: color,
-                            padding: '2px 8px', borderRadius: '10px', fontWeight: 700,
-                          }}>
-                            DOMINANT
-                          </span>
-                        )}
-                      </span>
-                      <span style={{
-                        fontWeight: 'bold',
-                        color: val > 5 ? color : 'var(--text-muted)',
-                        fontSize: '14px', fontVariantNumeric: 'tabular-nums',
-                      }}>
-                        {val.toFixed(1)}%
-                      </span>
-                    </div>
-                    <div className="progress-container" style={{
-                      backgroundColor: 'rgba(35, 63, 124, 0.3)', height: '12px', borderRadius: '6px',
-                      overflow: 'hidden',
-                    }}>
-                      <div className="progress-bar" style={{
-                        width: `${Math.min(val, 100)}%`,
-                        backgroundColor: color,
-                        transition: 'width 0.4s ease',
-                        height: '100%', borderRadius: '6px',
-                        boxShadow: isTop ? `0 0 8px ${color}40` : 'none',
-                      }}></div>
-                    </div>
-                  </div>
-                );
-              })}
+            <div style={{ overflowX: 'auto', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: snnResult ? 'flex-start' : 'center' }}>
+              {!snnResult ? (
+                <div style={{ padding: '24px 12px', textAlign: 'center', color: '#94a3b8', fontSize: '13px' }}>
+                  Start live inference to view gas pattern similarity scores.
+                </div>
+              ) : (
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid #cbd5e1', color: '#475569', textAlign: 'left' }}>
+                    <th style={{ padding: '6px 8px' }}>Gas</th>
+                    <th style={{ padding: '6px 8px' }}>Pattern similarity</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {['C2H2', 'C2H4', 'CH4', 'H2'].map((gas, idx) => {
+                    const info = snnResult?.gas_pattern_summary?.[gas];
+                    const score = info?.pattern_similarity_score;
+                    const hasScore = score !== null && score !== undefined;
+                    const scoreText = hasScore ? `${Number(score).toFixed(1)}/100` : '—';
+                    return (
+                      <tr key={gas} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                        <td style={{ padding: '8px', fontWeight: 700, color: '#0f172a' }}>{GAS_DISPLAY_LABELS[gas]}</td>
+                        <td style={{ padding: '8px', minWidth: 160 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <div style={{ flex: 1, height: 8, backgroundColor: '#e2e8f0', borderRadius: 99, overflow: 'hidden' }}>
+                              <div style={{
+                                width: `${hasScore ? Math.min(100, Math.max(0, Number(score))) : 0}%`,
+                                height: '100%',
+                                backgroundColor: GAS_COLORS[idx],
+                                borderRadius: 99,
+                                transition: 'width 0.4s ease',
+                              }} />
+                            </div>
+                            <span style={{ width: 60, textAlign: 'right', color: '#1d4ed8', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                              {scoreText}
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              )}
             </div>
-
           </div>
 
           {/* IEC diagnosis is a separate, high-contrast card below gas composition. */}
@@ -1039,65 +1032,6 @@ const Classification = () => {
               </div>
             );
           })()}
-
-          {/* Sensor Gas Pattern Indications & Reference Coverage */}
-          {snnResult?.gas_pattern_summary && (
-            <div style={{
-              marginTop: '14px',
-              backgroundColor: '#0f172a',
-              border: '1px solid #1e293b',
-              borderRadius: '10px',
-              padding: '14px 16px',
-              color: '#e2e8f0',
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                <span style={{ fontSize: '12px', fontWeight: 700, letterSpacing: '0.5px', color: '#93c5fd', textTransform: 'uppercase' }}>
-                  Sensor Gas Pattern Indications
-                </span>
-                {snnResult.pattern_coverage && (
-                  <span style={{ fontSize: '12px', fontWeight: 600, color: '#fbbf24' }}>
-                    {snnResult.pattern_coverage.status}
-                    {snnResult.pattern_coverage.coverage ? ` — ${snnResult.pattern_coverage.coverage}` : ''}
-                  </span>
-                )}
-              </div>
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                  <thead>
-                    <tr style={{ borderBottom: '1px solid #334155', color: '#94a3b8', textAlign: 'left' }}>
-                      <th style={{ padding: '6px 8px' }}>Gas</th>
-                      <th style={{ padding: '6px 8px' }}>Pattern Similarity Score</th>
-                      <th style={{ padding: '6px 8px' }}>Supporting Channels</th>
-                      <th style={{ padding: '6px 8px' }}>Sensor Names</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {['C2H2', 'C2H4', 'CH4', 'H2'].map((gas) => {
-                      const info = snnResult.gas_pattern_summary[gas];
-                      if (!info) return null;
-                      const scoreText = info.pattern_similarity_score !== null && info.pattern_similarity_score !== undefined
-                        ? `${info.pattern_similarity_score.toFixed(1)} / 100`
-                        : 'Insufficient reference data';
-                      const chText = info.supported_count === null
-                        ? info.status
-                        : `${info.supported_count}/${info.comparable_count} (${info.support_pct?.toFixed(1)}%)`;
-                      const sensorsText = info.supporting_sensors?.length
-                        ? info.supporting_sensors.join(', ')
-                        : (info.supported_count === 0 ? '0 supporting channels' : '-');
-                      return (
-                        <tr key={gas} style={{ borderBottom: '1px solid #1e293b' }}>
-                          <td style={{ padding: '7px 8px', fontWeight: 700, color: '#f8fafc' }}>{gas}</td>
-                          <td style={{ padding: '7px 8px', color: '#93c5fd', fontWeight: 600 }}>{scoreText}</td>
-                          <td style={{ padding: '7px 8px', color: '#cbd5e1' }}>{chText}</td>
-                          <td style={{ padding: '7px 8px', color: '#cbd5e1' }}>{sensorsText}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>

@@ -74,6 +74,11 @@ def sensor_patterns(reference, features, sessions, channels):
             low, center, high = (bounds.loc[(gas, q)] for q in (0.1, 0.5, 0.9))
             valid = observed.notna() & low.notna() & high.notna()
             match = valid & observed.between(low, high)
+            dists = [
+                abs(float(observed[col]) - float(center[col])) / max(float(high[col]) - float(low[col]), 1e-6)
+                for col in valid.index[valid]
+            ]
+            sim_score = round(100.0 * float(np.exp(-np.mean(dists))), 1) if dists else np.nan
             support = []
             count = None
             comparable = 0
@@ -89,6 +94,7 @@ def sensor_patterns(reference, features, sessions, channels):
                     count = len(support)
             rows.append({'sesi': session, 'kelas': gas, 'sensor_cocok': int(match.sum()),
                          'sensor_valid': int(valid.sum()), 'cocok_pct': round(100 * match.sum() / valid.sum(), 1) if valid.any() else np.nan,
+                         'pattern_similarity_score': sim_score,
                          'jumlah_pendukung_vs_AIR': count, 'kanal_pembanding_valid': comparable,
                          'dukungan_sensor_pct': round(100 * count / comparable, 1) if comparable else np.nan,
                          'sensor_pendukung_vs_AIR': ', '.join(support) or '-'})

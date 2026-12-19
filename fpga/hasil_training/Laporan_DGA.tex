@@ -1,0 +1,1538 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\IfFileExists{lmodern.sty}{\usepackage{lmodern}}{}
+\usepackage{textcomp,amsmath,amssymb,array,booktabs,longtable,graphicx,float,xcolor}
+\usepackage[a4paper,top=2.6cm,bottom=2.4cm,left=2.3cm,right=2.3cm,headheight=15pt]{geometry}
+\usepackage{caption,subcaption,fancyhdr,lastpage}
+\usepackage[colorlinks=true,linkcolor=blue!45!black,urlcolor=blue!45!black]{hyperref}
+\captionsetup{font=small,labelfont=bf,labelsep=period}
+\captionsetup[table]{position=top,skip=4pt}
+\renewcommand{\figurename}{Gambar}\renewcommand{\tablename}{Tabel}
+\renewcommand{\contentsname}{Daftar Isi}\renewcommand{\listfigurename}{Daftar Gambar}\renewcommand{\listtablename}{Daftar Tabel}
+\definecolor{salah}{RGB}{185,25,25}\definecolor{aksen}{RGB}{25,60,120}
+\setlength{\parskip}{4pt}\setlength{\parindent}{0pt}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small\color{aksen}Laporan Pelatihan Model DGA \emph{Electronic Nose}}
+\fancyhead[R]{\small\nouppercase{\leftmark}}
+\fancyfoot[L]{\scriptsize Dibuat otomatis: 16-12-2026 02:29}
+\fancyfoot[R]{\small Halaman \thepage\ dari \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}\renewcommand{\footrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[R]{\small Halaman \thepage\ dari \pageref*{LastPage}}\renewcommand{\headrulewidth}{0pt}}
+\begin{document}
+\begin{titlepage}
+\centering\vspace*{2.5cm}
+{\color{aksen}\rule{\textwidth}{1.2pt}}\\[14pt]
+{\LARGE\bfseries Laporan Hasil Pelatihan Model\\[6pt] Klasifikasi Gas Terlarut dan Kondisi Minyak Isolasi Transformator\par}
+\vspace{12pt}
+{\large \emph{Dissolved Gas Analyzer} Berbasis \emph{Electronic Nose}\\ dengan Algoritma \emph{Spiking Neural Network}\par}
+\vspace{10pt}{\color{aksen}\rule{\textwidth}{1.2pt}}\\[30pt]
+{\normalsize Model utama: \emph{Spiking Neural Network} (SNN)\\[3pt]
+Model pembanding: \emph{Random Forest}, SVM, \emph{Ridge}, dan \emph{Ensemble}\par}
+\vfill
+\begin{tabular}{rl}
+Tanggal pembuatan & 16-12-2026 02:29\\
+Folder hasil & \texttt{hasil\_training}\\
+Perangkat pelatihan & cpu\\
+\end{tabular}
+\vspace{1.5cm}
+\end{titlepage}
+\pagenumbering{roman}
+\tableofcontents\clearpage
+\listoftables\clearpage
+\listoffigures\clearpage
+\pagenumbering{arabic}
+
+\section{Ringkasan Hasil}
+Tabel~\ref{tab:overview} merangkum angka kunci semua model pada kedua tugas. Akurasi gas dan \emph{fault} dilaporkan terpisah karena jumlah kelas dan datanya berbeda. Semua nilai dalam persen, kecuali parameter, ukuran, dan waktu.
+\begin{table}[H]
+\centering\small
+\caption{Ringkasan performa seluruh model}\label{tab:overview}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrcrrrrrr}
+\toprule
+Tugas & Model & Test & F1 test & CV & \emph{Gap} & LOTO & LOPO & Param. & KB & ms/sampel \\
+\midrule
+Gas Terlarut & SNN & 99.48 & 99.48 & 99.02 $\pm$ 1.67 & 0.45 & 82.98 & 98.32 & 293 & 1.1 & 0.961 \\
+Gas Terlarut & RF & 100.00 & 100.00 & 98.11 $\pm$ 2.11 & 1.89 & 82.98 & 98.00 & -- & 195.4 & 17.634 \\
+Gas Terlarut & SVM & 99.48 & 99.48 & 98.00 $\pm$ 4.00 & 1.64 & 84.35 & 96.95 & -- & 29.0 & 0.506 \\
+Gas Terlarut & Ridge & 96.34 & 96.36 & 93.69 $\pm$ 5.19 & 2.83 & 87.29 & 94.75 & -- & 2.7 & 0.719 \\
+Gas Terlarut & Ensemble & 98.95 & 98.96 & 98.88 $\pm$ 1.95 & 0.50 & 86.34 & 98.42 & -- & 925.6 & 32.672 \\
+Kondisi \emph{Fault} & SNN & 98.41 & 98.41 & 97.61 $\pm$ 2.31 & 2.29 & 96.15 & 95.51 & 255 & 1.0 & 1.140 \\
+Kondisi \emph{Fault} & RF & 100.00 & 100.00 & 97.99 $\pm$ 1.85 & 2.01 & 92.95 & 98.72 & -- & 123.5 & 17.557 \\
+Kondisi \emph{Fault} & SVM & 100.00 & 100.00 & 97.16 $\pm$ 2.82 & 2.84 & 97.12 & 99.68 & -- & 14.4 & 0.451 \\
+Kondisi \emph{Fault} & Ridge & 96.83 & 96.82 & 97.57 $\pm$ 2.00 & 1.93 & 92.95 & 97.44 & -- & 2.2 & 0.466 \\
+Kondisi \emph{Fault} & Ensemble & 98.41 & 98.41 & 98.74 $\pm$ 1.75 & 1.26 & 95.83 & 97.76 & -- & 635.6 & 32.540 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Dari tabel tersebut, poin-poin utamanya adalah sebagai berikut.
+\begin{itemize}
+\item \textbf{Klasifikasi Gas Terlarut}: akurasi test tertinggi dicapai \textbf{RF} (100.00\%). SNN mencapai 99.48\% (peringkat 2 dari 5), CV 99.02 $\pm$ 1.67\%, LOTO 82.98\%, dengan ukuran 1.1~KB. Tidak ada model dengan indikasi \emph{overfitting} (\emph{gap} $\leq 5\%$).
+\item \textbf{Klasifikasi Kondisi \emph{Fault}}: akurasi test tertinggi dicapai \textbf{RF} (100.00\%). SNN mencapai 98.41\% (peringkat 3 dari 5), CV 97.61 $\pm$ 2.31\%, LOTO 96.15\%, dengan ukuran 1.0~KB. Tidak ada model dengan indikasi \emph{overfitting} (\emph{gap} $\leq 5\%$).
+\end{itemize}
+\clearpage
+\section{Metodologi}
+Bagian ini merangkum alur pelatihan yang menghasilkan seluruh angka pada laporan ini, mulai dari data, prapemrosesan, ekstraksi fitur, model, hingga skema validasi. Seluruh langkah dijalankan otomatis oleh program \texttt{DGA\_ML\_GasFault\_Training.py}.
+\subsection{Data}
+Data berupa rekaman tegangan 14 kanal sensor MOS (\texttt{mos0}--\texttt{mos13}) dalam satuan mV. Setiap rekaman diambil pada satu kombinasi \emph{setpoint} suhu (SP) dan PWM pemanas. Tugas gas membedakan AIR, C$_2$H$_2$, C$_2$H$_4$, CH$_4$, dan H$_2$, sedangkan tugas \emph{fault} membedakan N (normal), D1 (\emph{discharge} energi rendah), dan T1 (\emph{thermal fault} $<300$\,\textdegree{}C).
+Ringkasan data kedua tugas disajikan pada Tabel~\ref{tab:data}.
+\begin{table}[H]
+\centering\small
+\caption{Ringkasan data dan jumlah fitur per tugas}\label{tab:data}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrcllc}
+\toprule
+Tugas & Rekaman & Kelas & SP (\textdegree{}C) & PWM (\%) & Fitur \\
+\midrule
+Klasifikasi Gas Terlarut & 952 & 5 & 17, 25, 30, 40, 50 & 20, 50, 70, 100 & 24 \\
+Klasifikasi Kondisi \emph{Fault} & 312 & 3 & 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40 & 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 & 22 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Rekaman yang lebih pendek dari 200 baris, mengandung nilai negatif, atau mengandung NaN ditolak sebelum ekstraksi fitur.
+\subsection{Prapemrosesan dan Ekstraksi Fitur}
+Sebanyak 10 sampel pertama setiap rekaman diabaikan karena masih dipengaruhi transien pompa. Sinyal kemudian dihaluskan dengan \emph{median filter} terpusat berjendela 5 sampel untuk meredam \emph{ripple} dan lonjakan sesaat tanpa menggeser tepi respons. Dari sinyal tersaring $x_i[n]$ kanal $i$ dengan panjang $N$ dihitung tiga besaran:
+\begin{align}
+B_i &= \frac{1}{\lfloor 0{,}1N\rfloor}\sum_{n=1}^{\lfloor 0{,}1N\rfloor} x_i[n] & &\text{(\emph{baseline}, 10\% awal)}\\
+S_i &= \frac{1}{\lceil 0{,}3N\rceil}\sum_{n=N-\lceil 0{,}3N\rceil+1}^{N} x_i[n] & &\text{(respons tunak, 30\% akhir)}\\
+R_i &= \frac{S_i - B_i}{|B_i|} & &\text{(respons relatif)}
+\end{align}
+Fitur yang dipakai model adalah $S_i$ dan $R_i$ untuk setiap kanal yang lolos seleksi. Pendekatan ini sengaja dibuat sederhana agar model ringan dan fiturnya memiliki arti fisik yang jelas.
+\subsection{Seleksi Kanal}
+Seleksi kanal dilakukan tanpa memakai label kelas sehingga tidak membocorkan informasi kelas. Kanal dibuang bila persentil ke-5 nilai $S_i$ antar-rekaman $\geq 3050$~mV (kanal jenuh), atau bila rentang $(P_{95}-P_{5})/\mathrm{median}$ dari $S_i$ kurang dari 1\% (kanal hampir datar).
+\subsection{Model}
+Lima model dilatih dengan fitur yang sama:
+\begin{itemize}
+\item \textbf{SNN}: \emph{Spiking Neural Network} dengan neuron \emph{Leaky Integrate-and-Fire} (LIF), dilatih dengan \emph{surrogate gradient} (model utama).
+\item \textbf{RF}: \emph{Random Forest}.
+\item \textbf{SVM}: \emph{Support Vector Machine} kernel RBF dengan standarisasi fitur.
+\item \textbf{Ridge}: \emph{Ridge Classifier} (klasifier linear teregularisasi L2).
+\item \textbf{Ensemble}: \emph{Soft voting} dari SVM, \emph{Logistic Regression}, dan \emph{Extra Trees}.
+\end{itemize}
+Neuron LIF pada SNN memperbarui potensial membran $U$ pada setiap langkah waktu $t$ dengan masukan langsung (\emph{direct encoding}) $\mathbf{x}$:
+\begin{align}
+U[t] &= \beta\,U[t-1] + W\mathbf{x} - \vartheta\,S[t-1], \qquad S[t] = \Theta\!\left(U[t]-\vartheta\right),\\
+\frac{\partial S}{\partial U} &\approx \frac{1}{\left(1+10\,|U-\vartheta|\right)^2}, \qquad \hat{\mathbf{y}} = W_o\,\frac{1}{T}\sum_{t=1}^{T} S[t],
+\end{align}
+dengan $\beta=0.9$, ambang $\vartheta=1$, \emph{reset} subtraktif, $T$ jumlah langkah waktu, dan $\Theta$ fungsi tangga. Turunan fungsi tangga diganti \emph{surrogate} \emph{fast-sigmoid} saat propagasi balik. Regularisasi yang dipakai adalah \emph{AdamW} ($\eta=0.005$, \emph{weight decay} 0.001), \emph{dropout} 0.1, derau Gaussian $\sigma=0{,}05$ pada masukan, \emph{label smoothing} 0{,}05, serta \emph{early stopping} pada 15\% data latih (maksimum 300 \emph{epoch}, \emph{patience} 25, \emph{batch} 128).
+\subsection{Skema Validasi}
+Rekaman berurutan pada kondisi SP$\times$PWM yang sama nyaris identik. Validasi acak biasa akan membocorkan informasi, sehingga seluruh validasi memakai grup kondisi:
+\begin{enumerate}
+\item \textbf{Test terkunci}: 20\% data dipisahkan di awal secara \emph{stratified} dan hanya dipakai satu kali di akhir.
+\item \textbf{\emph{Nested cross-validation}} pada data latih: \emph{outer} \emph{StratifiedGroupKFold} 5-\emph{fold} (grup = SP$\times$PWM) untuk estimasi performa, dan \emph{inner} \emph{GridSearchCV} 3-\emph{fold} berkelompok (metrik F1 makro) untuk memilih \emph{hyperparameter}.
+\item \textbf{\emph{One-standard-error rule}}: dari semua kandidat \emph{hyperparameter}, dipilih model terkecil yang skornya tidak lebih rendah dari skor terbaik dikurangi satu simpangan baku.
+\item \textbf{Uji ketahanan}: LOTO (\emph{Leave-One-Temperature-Out}, satu SP ditahan) dan LOPO (\emph{Leave-One-PWM-Out}, satu PWM ditahan) dengan \emph{hyperparameter} terpilih.
+\item \textbf{Model final} dilatih ulang pada seluruh data untuk dipakai pada perangkat.
+\end{enumerate}
+Selisih akurasi latih dan validasi (\emph{gap}) di atas 5\% dianggap indikasi \emph{overfitting}.
+\subsection{Metrik Evaluasi}
+Dengan $TP_k$, $FP_k$, dan $FN_k$ masing-masing jumlah positif benar, positif palsu, dan negatif palsu kelas $k$ dari $K$ kelas, metrik yang dilaporkan adalah:
+\begin{align}
+\text{Akurasi} &= \frac{\text{jumlah prediksi benar}}{\text{jumlah sampel}}, &P_k &= \frac{TP_k}{TP_k+FP_k}, & R_k &= \frac{TP_k}{TP_k+FN_k},\\
+F1_k &= \frac{2P_kR_k}{P_k+R_k}, & F1_{\text{makro}} &= \frac{1}{K}\sum_{k=1}^{K} F1_k. & &
+\end{align}
+Waktu inferensi diukur dengan memprediksi rekaman test satu per satu, sesuai cara kerja alat, lalu dirata-rata.
+\clearpage
+\section{Hasil Klasifikasi Gas Terlarut}
+Bagian ini menyajikan hasil lengkap tugas klasifikasi gas terlarut, yaitu membedakan AIR, C$_2$H$_2$, C$_2$H$_4$, CH$_4$, dan H$_2$.
+\subsection{Data dan Konfigurasi}
+Sebanyak 952 rekaman dipakai. Sebarannya per \emph{setpoint} suhu dan per PWM untuk setiap kelas disajikan pada Tabel~\ref{tab:gas-sebaran} dan Tabel~\ref{tab:gas-sebaran-pwm}.
+\begin{table}[H]
+\centering\small
+\caption{Sebaran rekaman per SP dan kelas -- Klasifikasi Gas Terlarut}\label{tab:gas-sebaran}
+\begin{tabular}{lrrrrrr}
+\toprule
+SP (\textdegree{}C) & AIR & C$_2$H$_2$ & C$_2$H$_4$ & CH$_4$ & H$_2$ & Total \\
+\midrule
+17 & 37 & 37 & 37 & 37 & 37 & 185 \\
+25 & 37 & 37 & 37 & 37 & 37 & 185 \\
+30 & 40 & 37 & 37 & 40 & 37 & 191 \\
+40 & 40 & 37 & 37 & 40 & 40 & 194 \\
+50 & 40 & 40 & 40 & 37 & 40 & 197 \\
+\textbf{Total} & 194 & 188 & 188 & 191 & 191 & 952 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\caption{Sebaran rekaman per PWM dan kelas -- Klasifikasi Gas Terlarut}\label{tab:gas-sebaran-pwm}
+\begin{tabular}{lrrrrrr}
+\toprule
+PWM (\%) & AIR & C$_2$H$_2$ & C$_2$H$_4$ & CH$_4$ & H$_2$ & Total \\
+\midrule
+20 & 44 & 38 & 38 & 41 & 41 & 202 \\
+50 & 50 & 50 & 50 & 50 & 50 & 250 \\
+70 & 50 & 50 & 50 & 50 & 50 & 250 \\
+100 & 50 & 50 & 50 & 50 & 50 & 250 \\
+\textbf{Total} & 194 & 188 & 188 & 191 & 191 & 952 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Kanal yang dibuang oleh seleksi kanal: \texttt{mos9}, \texttt{mos11}. Model memakai 24 fitur, yaitu $S_{0}$, $S_{1}$, $S_{2}$, $S_{3}$, $S_{4}$, $S_{5}$, $S_{6}$, $S_{7}$, $S_{8}$, $S_{10}$, $S_{12}$, $S_{13}$, $R_{0}$, $R_{1}$, $R_{2}$, $R_{3}$, $R_{4}$, $R_{5}$, $R_{6}$, $R_{7}$, $R_{8}$, $R_{10}$, $R_{12}$, $R_{13}$.
+Parameter pelatihan yang dipakai tercantum pada Tabel~\ref{tab:gas-konfig}.
+\begin{table}[H]
+\centering\small
+\caption{Konfigurasi pelatihan -- Klasifikasi Gas Terlarut}\label{tab:gas-konfig}
+\begin{tabular}{ll}
+\toprule
+Parameter & Nilai \\
+\midrule
+\texttt{FAULT\_SENSORS} & semua \\
+\texttt{WARMUP\_RECORDS} & 3 \\
+\texttt{WARMUP\_IDLE\_MIN} & 60 \\
+\texttt{GATE\_FACTOR} & 1.5 \\
+\texttt{REJECT\_CONF} & 0.7 \\
+\texttt{SKIP\_ROWS} & 10 \\
+\texttt{MEDIAN\_WIN} & 5 \\
+\texttt{SAT\_MV} & 3050 \\
+\texttt{FLAT\_SPREAD} & 0.01 \\
+\texttt{MIN\_ROWS} & 200 \\
+\texttt{TEST\_SIZE} & 0.2 \\
+\texttt{SEED} & 42 \\
+\texttt{DEVICE} & cpu \\
+\texttt{SNN.batch\_size} & 128 \\
+\texttt{SNN.beta} & 0.9 \\
+\texttt{SNN.dropout} & 0.1 \\
+\texttt{SNN.epochs} & 300 \\
+\texttt{SNN.lr} & 0.005 \\
+\texttt{SNN.patience} & 25 \\
+\texttt{SNN.random\_state} & 42 \\
+\texttt{SNN.weight\_decay} & 0.001 \\
+Waktu pelatihan tugas & 10.8 menit \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Parameter SNN pada tabel di atas bernilai tetap, sedangkan jumlah neuron, jumlah lapisan, dan langkah waktu dipilih melalui \emph{inner cross-validation}.
+\subsection{Perbandingan Model}
+Tabel~\ref{tab:gas-banding} membandingkan kelima model berdasarkan \emph{nested cross-validation} dan test terkunci.
+\begin{table}[H]
+\centering\small
+\caption{Perbandingan performa model -- Klasifikasi Gas Terlarut (\%)}\label{tab:gas-banding}
+\begin{tabular}{lcrrrrr}
+\toprule
+Model & CV akurasi & CV F1 & Latih & \emph{Gap} & Test & F1 test \\
+\midrule
+SNN & 99.02 $\pm$ 1.67 & 98.96 & 99.47 & 0.45 & 99.48 & 99.48 \\
+RF & 98.11 $\pm$ 2.11 & 98.09 & 100.00 & 1.89 & 100.00 & 100.00 \\
+SVM & 98.00 $\pm$ 4.00 & 97.95 & 99.64 & 1.64 & 99.48 & 99.48 \\
+Ridge & 93.69 $\pm$ 5.19 & 93.48 & 96.52 & 2.83 & 96.34 & 96.36 \\
+Ensemble & 98.88 $\pm$ 1.95 & 98.82 & 99.37 & 0.50 & 98.95 & 98.96 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Akurasi test tertinggi dicapai RF sebesar 100.00\%. Seluruh model memiliki \emph{gap} di bawah 5\% (maksimum 2.83\%), sehingga tidak ada indikasi \emph{overfitting}.
+\subsection{Rincian \emph{Nested Cross-Validation}}
+Tabel~\ref{tab:gas-fold} merinci setiap \emph{fold} \emph{outer}, termasuk \emph{hyperparameter} hasil \emph{inner cross-validation} pada \emph{fold} tersebut.
+{\scriptsize
+\begin{longtable}{lrrrrrrrrr>{\raggedright\arraybackslash}p{4.2cm}}
+\caption{Rincian per \emph{fold} \emph{nested CV} -- Klasifikasi Gas Terlarut (\%)}\label{tab:gas-fold}\\
+\toprule
+Model & Fold & $N_\mathrm{latih}$ & $N_\mathrm{val}$ & Latih & Val. & F1 & \emph{Gap} & Epoch & Waktu (s) & \emph{Hyperparameter} \\
+\midrule
+\endfirsthead
+\multicolumn{11}{l}{\emph{Lanjutan Tabel \thetable}}\\
+\toprule
+Model & Fold & $N_\mathrm{latih}$ & $N_\mathrm{val}$ & Latih & Val. & F1 & \emph{Gap} & Epoch & Waktu (s) & \emph{Hyperparameter} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{11}{r}{\emph{bersambung ke halaman berikutnya}}\\
+\endfoot
+\bottomrule
+\endlastfoot
+SNN & 1 & 613 & 148 & 99.35 & 100.00 & 100.00 & -0.65 & 300 & 109.1 & hidden=8, n\_layers=1, steps=4 \\
+SNN & 2 & 605 & 156 & 99.01 & 100.00 & 100.00 & -0.99 & 300 & 107.7 & hidden=8, n\_layers=1, steps=4 \\
+SNN & 3 & 604 & 157 & 99.83 & 100.00 & 100.00 & -0.17 & 300 & 109.6 & hidden=8, n\_layers=1, steps=4 \\
+SNN & 4 & 621 & 140 & 100.00 & 95.71 & 95.43 & 4.29 & 300 & 96.9 & hidden=8, n\_layers=1, steps=4 \\
+SNN & 5 & 601 & 160 & 99.17 & 99.38 & 99.37 & -0.21 & 300 & 84.2 & hidden=8, n\_layers=1, steps=4 \\
+RF & 1 & 613 & 148 & 100.00 & 100.00 & 100.00 & 0.00 & -- & 5.2 & max\_depth=6, n\_estimators=50 \\
+RF & 2 & 605 & 156 & 100.00 & 96.15 & 96.06 & 3.85 & -- & 4.6 & max\_depth=6, n\_estimators=50 \\
+RF & 3 & 604 & 157 & 100.00 & 100.00 & 100.00 & 0.00 & -- & 3.6 & max\_depth=6, n\_estimators=50 \\
+RF & 4 & 621 & 140 & 100.00 & 95.00 & 95.02 & 5.00 & -- & 2.5 & max\_depth=6, n\_estimators=50 \\
+RF & 5 & 601 & 160 & 100.00 & 99.38 & 99.37 & 0.62 & -- & 2.5 & max\_depth=6, n\_estimators=50 \\
+SVM & 1 & 613 & 148 & 100.00 & 100.00 & 100.00 & 0.00 & -- & 0.6 & C=100, gamma=scale \\
+SVM & 2 & 605 & 156 & 99.17 & 100.00 & 100.00 & -0.83 & -- & 0.7 & C=10, gamma=scale \\
+SVM & 3 & 604 & 157 & 99.17 & 100.00 & 100.00 & -0.83 & -- & 0.6 & C=100, gamma=0.01 \\
+SVM & 4 & 621 & 140 & 99.84 & 90.00 & 89.73 & 9.84 & -- & 0.7 & C=10, gamma=scale \\
+SVM & 5 & 601 & 160 & 100.00 & 100.00 & 100.00 & 0.00 & -- & 0.6 & C=100, gamma=scale \\
+Ridge & 1 & 613 & 148 & 95.76 & 92.57 & 92.49 & 3.19 & -- & 0.1 & alpha=1 \\
+Ridge & 2 & 605 & 156 & 96.36 & 99.36 & 99.37 & -3.00 & -- & 0.1 & alpha=0.1 \\
+Ridge & 3 & 604 & 157 & 96.52 & 100.00 & 100.00 & -3.48 & -- & 0.1 & alpha=0.1 \\
+Ridge & 4 & 621 & 140 & 96.94 & 87.14 & 86.77 & 9.80 & -- & 0.1 & alpha=1 \\
+Ridge & 5 & 601 & 160 & 97.00 & 89.38 & 88.74 & 7.63 & -- & 0.1 & alpha=10 \\
+Ensemble & 1 & 613 & 148 & 99.18 & 100.00 & 100.00 & -0.82 & -- & 0.4 & -- \\
+Ensemble & 2 & 605 & 156 & 99.34 & 100.00 & 100.00 & -0.66 & -- & 0.3 & -- \\
+Ensemble & 3 & 604 & 157 & 99.17 & 100.00 & 100.00 & -0.83 & -- & 0.5 & -- \\
+Ensemble & 4 & 621 & 140 & 100.00 & 95.00 & 94.73 & 5.00 & -- & 0.5 & -- \\
+Ensemble & 5 & 601 & 160 & 99.17 & 99.38 & 99.37 & -0.21 & -- & 0.5 & -- \\
+\end{longtable}}
+
+Variasi kecil antar-\emph{fold} menunjukkan model stabil terhadap kondisi SP$\times$PWM yang ditahan.
+\subsection{Pemilihan \emph{Hyperparameter}}
+Tabel~\ref{tab:gas-hp} membandingkan kandidat dengan skor \emph{inner CV} tertinggi dan kandidat yang akhirnya dipilih dengan \emph{one-standard-error rule}.
+\begin{table}[H]
+\centering\footnotesize
+\caption{\emph{Hyperparameter} terpilih -- Klasifikasi Gas Terlarut}\label{tab:gas-hp}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{4cm}>{\raggedright\arraybackslash}p{4.6cm}rc}
+\toprule
+Model & Dipilih & Terbaik \emph{inner CV} (F1) & F1 dipilih & Epoch stop/terbaik \\
+\midrule
+SNN & hidden=8, n\_layers=1, steps=8 & hidden=32, n\_layers=1, steps=4 (99.10) & 98.48 & 187 / 179 \\
+RF & max\_depth=6, n\_estimators=50 & max\_depth=6, n\_estimators=100 (99.45) & 99.35 & -- \\
+SVM & C=100, gamma=0.01 & C=100, gamma=0.01 (98.71) & 98.71 & -- \\
+Ridge & alpha=0.1 & alpha=0.1 (94.16) & 94.16 & -- \\
+Ensemble & -- & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Bila kandidat yang dipilih berbeda dari kandidat terbaik, selisih skornya masih dalam satu simpangan baku, sehingga model yang lebih ringan dipakai tanpa kehilangan performa yang berarti.
+\subsection{Metrik per Kelas pada Test Terkunci}
+Tabel~\ref{tab:gas-kelas} menyajikan \emph{precision}, \emph{recall}, dan F1 setiap kelas pada test terkunci, termasuk rata-rata makro dan berbobot.
+{\footnotesize
+\begin{longtable}{llrrrr}
+\caption{Metrik per kelas pada test terkunci -- Klasifikasi Gas Terlarut (\%)}\label{tab:gas-kelas}\\
+\toprule
+Model & Kelas & \emph{Precision} & \emph{Recall} & F1 & \emph{Support} \\
+\midrule
+\endfirsthead
+\multicolumn{6}{l}{\emph{Lanjutan Tabel \thetable}}\\
+\toprule
+Model & Kelas & \emph{Precision} & \emph{Recall} & F1 & \emph{Support} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{6}{r}{\emph{bersambung ke halaman berikutnya}}\\
+\endfoot
+\bottomrule
+\endlastfoot
+SNN & AIR & 100.0 & 100.0 & 100.0 & 39 \\
+SNN & C$_2$H$_2$ & 100.0 & 100.0 & 100.0 & 36 \\
+SNN & C$_2$H$_4$ & 97.4 & 100.0 & 98.7 & 37 \\
+SNN & CH$_4$ & 100.0 & 100.0 & 100.0 & 39 \\
+SNN & H$_2$ & 100.0 & 97.5 & 98.7 & 40 \\
+SNN & macro avg & 99.5 & 99.5 & 99.5 & 191 \\
+SNN & weighted avg & 99.5 & 99.5 & 99.5 & 191 \\
+RF & AIR & 100.0 & 100.0 & 100.0 & 39 \\
+RF & C$_2$H$_2$ & 100.0 & 100.0 & 100.0 & 36 \\
+RF & C$_2$H$_4$ & 100.0 & 100.0 & 100.0 & 37 \\
+RF & CH$_4$ & 100.0 & 100.0 & 100.0 & 39 \\
+RF & H$_2$ & 100.0 & 100.0 & 100.0 & 40 \\
+RF & macro avg & 100.0 & 100.0 & 100.0 & 191 \\
+RF & weighted avg & 100.0 & 100.0 & 100.0 & 191 \\
+SVM & AIR & 100.0 & 100.0 & 100.0 & 39 \\
+SVM & C$_2$H$_2$ & 100.0 & 100.0 & 100.0 & 36 \\
+SVM & C$_2$H$_4$ & 100.0 & 97.3 & 98.6 & 37 \\
+SVM & CH$_4$ & 100.0 & 100.0 & 100.0 & 39 \\
+SVM & H$_2$ & 97.6 & 100.0 & 98.8 & 40 \\
+SVM & macro avg & 99.5 & 99.5 & 99.5 & 191 \\
+SVM & weighted avg & 99.5 & 99.5 & 99.5 & 191 \\
+Ridge & AIR & 90.7 & 100.0 & 95.1 & 39 \\
+Ridge & C$_2$H$_2$ & 100.0 & 100.0 & 100.0 & 36 \\
+Ridge & C$_2$H$_4$ & 94.7 & 97.3 & 96.0 & 37 \\
+Ridge & CH$_4$ & 100.0 & 100.0 & 100.0 & 39 \\
+Ridge & H$_2$ & 97.1 & 85.0 & 90.7 & 40 \\
+Ridge & macro avg & 96.5 & 96.5 & 96.4 & 191 \\
+Ridge & weighted avg & 96.5 & 96.3 & 96.3 & 191 \\
+Ensemble & AIR & 100.0 & 100.0 & 100.0 & 39 \\
+Ensemble & C$_2$H$_2$ & 100.0 & 100.0 & 100.0 & 36 \\
+Ensemble & C$_2$H$_4$ & 97.3 & 97.3 & 97.3 & 37 \\
+Ensemble & CH$_4$ & 100.0 & 100.0 & 100.0 & 39 \\
+Ensemble & H$_2$ & 97.5 & 97.5 & 97.5 & 40 \\
+Ensemble & macro avg & 99.0 & 99.0 & 99.0 & 191 \\
+Ensemble & weighted avg & 99.0 & 99.0 & 99.0 & 191 \\
+\end{longtable}}
+
+Kelas dengan \emph{recall} terendah adalah kelas yang paling sering salah dikenali.
+\subsection{\emph{Confusion Matrix}}
+Gambar~\ref{fig:gas-cm-test} dan Gambar~\ref{fig:gas-cm-cv} menampilkan \emph{confusion matrix} setiap model pada test terkunci dan pada gabungan prediksi \emph{outer fold}.
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{gas/cm_SNN_test.png}\caption{SNN}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{gas/cm_RF_test.png}\caption{RF}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{gas/cm_SVM_test.png}\caption{SVM}\end{subfigure}\\[4pt]
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{gas/cm_Ridge_test.png}\caption{Ridge}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{gas/cm_Ensemble_test.png}\caption{Ensemble}\end{subfigure}\hfill
+\caption{\emph{Confusion matrix} test terkunci -- Klasifikasi Gas Terlarut}\label{fig:gas-cm-test}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{gas/cm_SNN_cv.png}\caption{SNN}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{gas/cm_RF_cv.png}\caption{RF}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{gas/cm_SVM_cv.png}\caption{SVM}\end{subfigure}\\[4pt]
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{gas/cm_Ridge_cv.png}\caption{Ridge}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{gas/cm_Ensemble_cv.png}\caption{Ensemble}\end{subfigure}\hfill
+\caption{\emph{Confusion matrix} \emph{nested CV} -- Klasifikasi Gas Terlarut}\label{fig:gas-cm-cv}
+\end{figure}
+
+Elemen diagonal menunjukkan prediksi benar, sedangkan elemen di luar diagonal menunjukkan pasangan kelas yang tertukar.
+\subsection{Uji Ketahanan LOTO}
+Pada uji LOTO, satu \emph{setpoint} suhu ditahan sebagai data uji dan model dilatih pada \emph{setpoint} suhu lainnya. Tabel~\ref{tab:gas-LOTO} menyajikan akurasi untuk setiap \emph{setpoint} suhu yang ditahan.
+\begin{table}[H]
+\centering\small
+\caption{Akurasi LOTO per \emph{setpoint} suhu -- Klasifikasi Gas Terlarut (\%)}\label{tab:gas-LOTO}
+\begin{tabular}{lrrrrrr}
+\toprule
+Model & SP17 & SP25 & SP30 & SP40 & SP50 & Total \\
+\midrule
+SNN & 33.0 & 80.0 & 99.5 & 100.0 & 100.0 & 82.98 \\
+RF & 50.3 & 86.5 & 99.0 & 99.5 & 78.7 & 82.98 \\
+SVM & 50.8 & 80.0 & 89.5 & 100.0 & 99.5 & 84.35 \\
+Ridge & 40.0 & 100.0 & 99.5 & 100.0 & 95.4 & 87.29 \\
+Ensemble & 51.9 & 80.0 & 100.0 & 100.0 & 98.0 & 86.34 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Titik terlemah tiap model: SNN terlemah pada SP17 (33.0\%); RF terlemah pada SP17 (50.3\%); SVM terlemah pada SP17 (50.8\%); Ridge terlemah pada SP17 (40.0\%); Ensemble terlemah pada SP17 (51.9\%). Penurunan pada suhu di ujung rentang menunjukkan keterbatasan model mengekstrapolasi suhu di luar data latih.
+\subsection{Uji Ketahanan LOPO}
+Pada uji LOPO, satu PWM ditahan sebagai data uji dan model dilatih pada PWM lainnya. Tabel~\ref{tab:gas-LOPO} menyajikan akurasi untuk setiap PWM yang ditahan.
+\begin{table}[H]
+\centering\small
+\caption{Akurasi LOPO per PWM -- Klasifikasi Gas Terlarut (\%)}\label{tab:gas-LOPO}
+\begin{tabular}{lrrrrr}
+\toprule
+Model & PWM20 & PWM50 & PWM70 & PWM100 & Total \\
+\midrule
+SNN & 96.0 & 96.8 & 100.0 & 100.0 & 98.32 \\
+RF & 94.1 & 100.0 & 100.0 & 97.2 & 98.00 \\
+SVM & 91.6 & 96.0 & 100.0 & 99.2 & 96.95 \\
+Ridge & 92.6 & 93.6 & 96.4 & 96.0 & 94.75 \\
+Ensemble & 98.0 & 96.8 & 100.0 & 98.8 & 98.42 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Titik terlemah tiap model: SNN terlemah pada PWM20 (96.0\%); RF terlemah pada PWM20 (94.1\%); SVM terlemah pada PWM20 (91.6\%); Ridge terlemah pada PWM20 (92.6\%); Ensemble terlemah pada PWM50 (96.8\%). Hasil ini menggambarkan ketahanan model terhadap perubahan daya pemanas.
+\subsection{Kurva Belajar SNN}
+Gambar~\ref{fig:gas-kurva} memperlihatkan \emph{loss} latih dan validasi SNN final. Pelatihan berhenti pada \emph{epoch} 187 dengan \emph{epoch} terbaik 179.
+\begin{figure}[H]\centering\includegraphics[width=0.7\textwidth]{gas/snn_learning_curve.png}\caption{Kurva belajar SNN -- Klasifikasi Gas Terlarut}\label{fig:gas-kurva}\end{figure}
+\emph{Loss} validasi yang ikut turun dan tidak berbalik naik menunjukkan \emph{early stopping} mencegah \emph{overfitting}.
+\subsection{Ukuran Model dan Waktu Inferensi}
+Tabel~\ref{tab:gas-ukuran} membandingkan ukuran model final dan waktu inferensi per rekaman.
+\begin{table}[H]
+\centering\small
+\caption{Ukuran model dan waktu komputasi -- Klasifikasi Gas Terlarut}\label{tab:gas-ukuran}
+\begin{tabular}{lrrrr}
+\toprule
+Model & Parameter & Ukuran (KB) & Inferensi (ms/sampel) & Waktu latih (menit) \\
+\midrule
+SNN & 293 & 1.1 & 0.961 & 10.3 \\
+RF & -- & 195.4 & 17.634 & 0.4 \\
+SVM & -- & 29.0 & 0.506 & 0.1 \\
+Ridge & -- & 2.7 & 0.719 & 0.0 \\
+Ensemble & -- & 925.6 & 32.672 & 0.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Ukuran SNN dihitung dari jumlah bobot, bias, dan parameter standarisasi dalam 32-bit, sedangkan model lain dihitung dari ukuran objek tersimpan. Waktu inferensi diukur pada lingkungan pelatihan, bukan pada perangkat akhir.
+\subsection{Prediksi per Sampel Test Terkunci}
+Tabel~\ref{tab:gas-sampel} mencantumkan prediksi setiap model untuk setiap rekaman test beserta keyakinannya (\%).
+{\scriptsize
+\begin{longtable}{rlcrrccccc}
+\caption{Prediksi per sampel test terkunci -- Klasifikasi Gas Terlarut}\label{tab:gas-sampel}\\
+\toprule
+No & File & Asli & SP & PWM & SNN & RF & SVM & Ridge & Ensemble \\
+\midrule
+\endfirsthead
+\multicolumn{10}{l}{\emph{Lanjutan Tabel \thetable}}\\
+\toprule
+No & File & Asli & SP & PWM & SNN & RF & SVM & Ridge & Ensemble \\
+\midrule
+\endhead
+\midrule
+\multicolumn{10}{r}{\emph{bersambung ke halaman berikutnya}}\\
+\endfoot
+\bottomrule
+\endlastfoot
+1 & DGA\_AIR30\_AIR\_pwm20\_cycle\_10\_2026- & AIR & 30 & 20 & AIR (93) & AIR (91) & AIR (98) & AIR & AIR (90) \\
+2 & DGA\_C2H230\_C2H2\_pwm20\_cycle\_06\_202 & C$_2$H$_2$ & 30 & 20 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (99) & C$_2$H$_2$ & C$_2$H$_2$ (100) \\
+3 & DGA\_C2H450\_C2H4\_pwm100\_cycle\_04\_20 & C$_2$H$_4$ & 50 & 100 & C$_2$H$_4$ (96) & C$_2$H$_4$ (93) & C$_2$H$_4$ (99) & C$_2$H$_4$ & C$_2$H$_4$ (98) \\
+4 & DGA\_CH440\_CH4\_pwm100\_cycle\_09\_2026 & CH$_4$ & 40 & 100 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (99) & CH$_4$ & CH$_4$ (100) \\
+5 & DGA\_AIR17\_AIR\_pwm50\_cycle\_10\_2026- & AIR & 17 & 50 & AIR (93) & AIR (94) & AIR (99) & AIR & AIR (96) \\
+6 & DGA\_C2H217\_C2H2\_pwm50\_cycle\_09\_202 & C$_2$H$_2$ & 17 & 50 & C$_2$H$_2$ (98) & C$_2$H$_2$ (84) & C$_2$H$_2$ (98) & C$_2$H$_2$ & C$_2$H$_2$ (94) \\
+7 & DGA\_C2H240\_C2H2\_pwm70\_cycle\_10\_202 & C$_2$H$_2$ & 40 & 70 & C$_2$H$_2$ (97) & C$_2$H$_2$ (100) & C$_2$H$_2$ (98) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+8 & DGA\_H230\_H2\_pwm70\_cycle\_06\_2026-12 & H$_2$ & 30 & 70 & H$_2$ (96) & H$_2$ (83) & H$_2$ (98) & H$_2$ & H$_2$ (92) \\
+9 & DGA\_C2H225\_C2H2\_pwm20\_cycle\_08\_202 & C$_2$H$_2$ & 25 & 20 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (100) & C$_2$H$_2$ & C$_2$H$_2$ (100) \\
+10 & DGA\_C2H250\_C2H2\_pwm70\_cycle\_01\_202 & C$_2$H$_2$ & 50 & 70 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (99) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+11 & DGA\_C2H430\_C2H4\_pwm100\_cycle\_01\_20 & C$_2$H$_4$ & 30 & 100 & C$_2$H$_4$ (98) & C$_2$H$_4$ (89) & C$_2$H$_4$ (98) & C$_2$H$_4$ & C$_2$H$_4$ (95) \\
+12 & DGA\_AIR50\_AIR\_pwm50\_cycle\_04\_2026- & AIR & 50 & 50 & AIR (93) & AIR (95) & AIR (98) & AIR & AIR (93) \\
+13 & DGA\_H230\_H2\_pwm20\_cycle\_06\_2026-12 & H$_2$ & 30 & 20 & H$_2$ (99) & H$_2$ (83) & H$_2$ (99) & H$_2$ & H$_2$ (93) \\
+14 & DGA\_AIR30\_AIR\_pwm70\_cycle\_01\_2026- & AIR & 30 & 70 & AIR (93) & AIR (97) & AIR (99) & AIR & AIR (93) \\
+15 & DGA\_C2H230\_C2H2\_pwm50\_cycle\_05\_202 & C$_2$H$_2$ & 30 & 50 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (97) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+16 & DGA\_AIR40\_AIR\_pwm70\_cycle\_06\_2026- & AIR & 40 & 70 & AIR (93) & AIR (97) & AIR (98) & AIR & AIR (93) \\
+17 & DGA\_H17\_H2\_pwm70\_cycle\_01\_2026-12- & H$_2$ & 17 & 70 & H$_2$ (75) & H$_2$ (84) & H$_2$ (91) & \textcolor{salah}{\textbf{AIR}} & H$_2$ (78) \\
+18 & DGA\_H240\_H2\_pwm100\_cycle\_08\_2026-1 & H$_2$ & 40 & 100 & H$_2$ (92) & H$_2$ (86) & H$_2$ (95) & H$_2$ & H$_2$ (86) \\
+19 & DGA\_AIR50\_AIR\_pwm20\_cycle\_06\_2026- & AIR & 50 & 20 & AIR (93) & AIR (88) & AIR (97) & AIR & AIR (92) \\
+20 & DGA\_H17\_H2\_pwm100\_cycle\_02\_2026-12 & H$_2$ & 17 & 100 & \textcolor{salah}{\textbf{C$_2$H$_4$ (54)}} & H$_2$ (61) & H$_2$ (45) & \textcolor{salah}{\textbf{C$_2$H$_4$}} & \textcolor{salah}{\textbf{C$_2$H$_4$ (51)}} \\
+21 & DGA\_H250\_H2\_pwm50\_cycle\_06\_2026-12 & H$_2$ & 50 & 50 & H$_2$ (94) & H$_2$ (96) & H$_2$ (98) & H$_2$ & H$_2$ (92) \\
+22 & DGA\_C2H230\_C2H2\_pwm70\_cycle\_03\_202 & C$_2$H$_2$ & 30 & 70 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (97) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+23 & DGA\_CH417\_CH4\_pwm100\_cycle\_09\_2026 & CH$_4$ & 17 & 100 & CH$_4$ (95) & CH$_4$ (96) & CH$_4$ (98) & CH$_4$ & CH$_4$ (99) \\
+24 & DGA\_H17\_H2\_pwm70\_cycle\_05\_2026-12- & H$_2$ & 17 & 70 & H$_2$ (80) & H$_2$ (89) & H$_2$ (93) & H$_2$ & H$_2$ (80) \\
+25 & DGA\_H250\_H2\_pwm100\_cycle\_10\_2026-1 & H$_2$ & 50 & 100 & H$_2$ (94) & H$_2$ (63) & H$_2$ (96) & H$_2$ & H$_2$ (84) \\
+26 & DGA\_CH430\_CH4\_pwm100\_cycle\_06\_2026 & CH$_4$ & 30 & 100 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (99) & CH$_4$ & CH$_4$ (99) \\
+27 & DGA\_CH417\_CH4\_pwm20\_cycle\_06\_2026- & CH$_4$ & 17 & 20 & CH$_4$ (96) & CH$_4$ (94) & CH$_4$ (93) & CH$_4$ & CH$_4$ (97) \\
+28 & DGA\_H17\_H2\_pwm50\_cycle\_01\_2026-12- & H$_2$ & 17 & 50 & H$_2$ (75) & H$_2$ (77) & H$_2$ (85) & \textcolor{salah}{\textbf{AIR}} & H$_2$ (74) \\
+29 & DGA\_H230\_H2\_pwm20\_cycle\_09\_2026-12 & H$_2$ & 30 & 20 & H$_2$ (99) & H$_2$ (82) & H$_2$ (100) & H$_2$ & H$_2$ (94) \\
+30 & DGA\_C2H230\_C2H2\_pwm100\_cycle\_02\_20 & C$_2$H$_2$ & 30 & 100 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (97) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+31 & DGA\_C2H240\_C2H2\_pwm70\_cycle\_07\_202 & C$_2$H$_2$ & 40 & 70 & C$_2$H$_2$ (97) & C$_2$H$_2$ (100) & C$_2$H$_2$ (98) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+32 & DGA\_C2H450\_C2H4\_pwm50\_cycle\_08\_202 & C$_2$H$_4$ & 50 & 50 & C$_2$H$_4$ (98) & C$_2$H$_4$ (93) & C$_2$H$_4$ (99) & C$_2$H$_4$ & C$_2$H$_4$ (95) \\
+33 & DGA\_H240\_H2\_pwm20\_cycle\_06\_2026-12 & H$_2$ & 40 & 20 & H$_2$ (97) & H$_2$ (91) & H$_2$ (98) & H$_2$ & H$_2$ (93) \\
+34 & DGA\_C2H440\_C2H4\_pwm70\_cycle\_02\_202 & C$_2$H$_4$ & 40 & 70 & C$_2$H$_4$ (98) & C$_2$H$_4$ (96) & C$_2$H$_4$ (99) & C$_2$H$_4$ & C$_2$H$_4$ (94) \\
+35 & DGA\_C2H250\_C2H2\_pwm20\_cycle\_07\_202 & C$_2$H$_2$ & 50 & 20 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (99) & C$_2$H$_2$ & C$_2$H$_2$ (100) \\
+36 & DGA\_AIR50\_AIR\_pwm20\_cycle\_03\_2026- & AIR & 50 & 20 & AIR (93) & AIR (87) & AIR (98) & AIR & AIR (92) \\
+37 & DGA\_C2H430\_C2H4\_pwm70\_cycle\_01\_202 & C$_2$H$_4$ & 30 & 70 & C$_2$H$_4$ (94) & C$_2$H$_4$ (98) & C$_2$H$_4$ (91) & C$_2$H$_4$ & C$_2$H$_4$ (90) \\
+38 & DGA\_C2H450\_C2H4\_pwm20\_cycle\_08\_202 & C$_2$H$_4$ & 50 & 20 & C$_2$H$_4$ (98) & C$_2$H$_4$ (88) & C$_2$H$_4$ (99) & C$_2$H$_4$ & C$_2$H$_4$ (95) \\
+39 & DGA\_C2H217\_C2H2\_pwm20\_cycle\_04\_202 & C$_2$H$_2$ & 17 & 20 & C$_2$H$_2$ (94) & C$_2$H$_2$ (98) & C$_2$H$_2$ (93) & C$_2$H$_2$ & C$_2$H$_2$ (98) \\
+40 & DGA\_C2H425\_C2H4\_pwm100\_cycle\_01\_20 & C$_2$H$_4$ & 25 & 100 & C$_2$H$_4$ (98) & C$_2$H$_4$ (73) & C$_2$H$_4$ (99) & C$_2$H$_4$ & C$_2$H$_4$ (95) \\
+41 & DGA\_C2H225\_C2H2\_pwm70\_cycle\_06\_202 & C$_2$H$_2$ & 25 & 70 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (99) & C$_2$H$_2$ & C$_2$H$_2$ (100) \\
+42 & DGA\_H250\_H2\_pwm70\_cycle\_01\_2026-12 & H$_2$ & 50 & 70 & H$_2$ (94) & H$_2$ (96) & H$_2$ (96) & H$_2$ & H$_2$ (88) \\
+43 & DGA\_C2H240\_C2H2\_pwm100\_cycle\_02\_20 & C$_2$H$_2$ & 40 & 100 & C$_2$H$_2$ (97) & C$_2$H$_2$ (100) & C$_2$H$_2$ (99) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+44 & DGA\_H225\_H2\_pwm100\_cycle\_05\_2026-1 & H$_2$ & 25 & 100 & H$_2$ (95) & H$_2$ (82) & H$_2$ (99) & H$_2$ & H$_2$ (91) \\
+45 & DGA\_C2H430\_C2H4\_pwm100\_cycle\_04\_20 & C$_2$H$_4$ & 30 & 100 & C$_2$H$_4$ (98) & C$_2$H$_4$ (85) & C$_2$H$_4$ (98) & C$_2$H$_4$ & C$_2$H$_4$ (96) \\
+46 & DGA\_C2H240\_C2H2\_pwm100\_cycle\_03\_20 & C$_2$H$_2$ & 40 & 100 & C$_2$H$_2$ (96) & C$_2$H$_2$ (100) & C$_2$H$_2$ (98) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+47 & DGA\_AIR40\_AIR\_pwm70\_cycle\_07\_2026- & AIR & 40 & 70 & AIR (93) & AIR (93) & AIR (98) & AIR & AIR (91) \\
+48 & DGA\_AIR25\_AIR\_pwm50\_cycle\_07\_2026- & AIR & 25 & 50 & AIR (93) & AIR (97) & AIR (97) & AIR & AIR (92) \\
+49 & DGA\_H250\_H2\_pwm100\_cycle\_06\_2026-1 & H$_2$ & 50 & 100 & H$_2$ (82) & H$_2$ (50) & H$_2$ (91) & H$_2$ & H$_2$ (77) \\
+50 & DGA\_C2H250\_C2H2\_pwm100\_cycle\_10\_20 & C$_2$H$_2$ & 50 & 100 & C$_2$H$_2$ (97) & C$_2$H$_2$ (100) & C$_2$H$_2$ (95) & C$_2$H$_2$ & C$_2$H$_2$ (98) \\
+51 & DGA\_C2H450\_C2H4\_pwm100\_cycle\_08\_20 & C$_2$H$_4$ & 50 & 100 & C$_2$H$_4$ (96) & C$_2$H$_4$ (83) & C$_2$H$_4$ (98) & C$_2$H$_4$ & C$_2$H$_4$ (94) \\
+52 & DGA\_C2H425\_C2H4\_pwm50\_cycle\_03\_202 & C$_2$H$_4$ & 25 & 50 & C$_2$H$_4$ (98) & C$_2$H$_4$ (95) & C$_2$H$_4$ (99) & C$_2$H$_4$ & C$_2$H$_4$ (96) \\
+53 & DGA\_CH430\_CH4\_pwm70\_cycle\_09\_2026- & CH$_4$ & 30 & 70 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (99) & CH$_4$ & CH$_4$ (100) \\
+54 & DGA\_C2H450\_C2H4\_pwm70\_cycle\_07\_202 & C$_2$H$_4$ & 50 & 70 & C$_2$H$_4$ (97) & C$_2$H$_4$ (91) & C$_2$H$_4$ (99) & C$_2$H$_4$ & C$_2$H$_4$ (98) \\
+55 & DGA\_C2H240\_C2H2\_pwm50\_cycle\_02\_202 & C$_2$H$_2$ & 40 & 50 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (100) & C$_2$H$_2$ & C$_2$H$_2$ (100) \\
+56 & DGA\_C2H217\_C2H2\_pwm100\_cycle\_03\_20 & C$_2$H$_2$ & 17 & 100 & C$_2$H$_2$ (98) & C$_2$H$_2$ (96) & C$_2$H$_2$ (100) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+57 & DGA\_AIR25\_AIR\_pwm100\_cycle\_07\_2026 & AIR & 25 & 100 & AIR (93) & AIR (97) & AIR (99) & AIR & AIR (93) \\
+58 & DGA\_C2H250\_C2H2\_pwm50\_cycle\_06\_202 & C$_2$H$_2$ & 50 & 50 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (99) & C$_2$H$_2$ & C$_2$H$_2$ (100) \\
+59 & DGA\_C2H440\_C2H4\_pwm50\_cycle\_02\_202 & C$_2$H$_4$ & 40 & 50 & C$_2$H$_4$ (97) & C$_2$H$_4$ (95) & C$_2$H$_4$ (99) & C$_2$H$_4$ & C$_2$H$_4$ (92) \\
+60 & DGA\_AIR40\_AIR\_pwm50\_cycle\_01\_2026- & AIR & 40 & 50 & AIR (93) & AIR (95) & AIR (98) & AIR & AIR (94) \\
+61 & DGA\_CH450\_CH4\_pwm20\_cycle\_05\_2026- & CH$_4$ & 50 & 20 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (91) & CH$_4$ & CH$_4$ (97) \\
+62 & DGA\_C2H230\_C2H2\_pwm100\_cycle\_05\_20 & C$_2$H$_2$ & 30 & 100 & C$_2$H$_2$ (97) & C$_2$H$_2$ (100) & C$_2$H$_2$ (95) & C$_2$H$_2$ & C$_2$H$_2$ (98) \\
+63 & DGA\_AIR30\_AIR\_pwm100\_cycle\_06\_2026 & AIR & 30 & 100 & AIR (93) & AIR (94) & AIR (99) & AIR & AIR (94) \\
+64 & DGA\_C2H440\_C2H4\_pwm20\_cycle\_07\_202 & C$_2$H$_4$ & 40 & 20 & C$_2$H$_4$ (94) & C$_2$H$_4$ (83) & C$_2$H$_4$ (98) & C$_2$H$_4$ & C$_2$H$_4$ (84) \\
+65 & DGA\_C2H417\_C2H4\_pwm100\_cycle\_05\_20 & C$_2$H$_4$ & 17 & 100 & C$_2$H$_4$ (91) & C$_2$H$_4$ (74) & C$_2$H$_4$ (92) & C$_2$H$_4$ & C$_2$H$_4$ (77) \\
+66 & DGA\_CH440\_CH4\_pwm50\_cycle\_09\_2026- & CH$_4$ & 40 & 50 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (98) & CH$_4$ & CH$_4$ (99) \\
+67 & DGA\_C2H430\_C2H4\_pwm50\_cycle\_03\_202 & C$_2$H$_4$ & 30 & 50 & C$_2$H$_4$ (93) & C$_2$H$_4$ (96) & C$_2$H$_4$ (92) & C$_2$H$_4$ & C$_2$H$_4$ (88) \\
+68 & DGA\_C2H417\_C2H4\_pwm70\_cycle\_05\_202 & C$_2$H$_4$ & 17 & 70 & C$_2$H$_4$ (96) & C$_2$H$_4$ (81) & C$_2$H$_4$ (96) & C$_2$H$_4$ & C$_2$H$_4$ (85) \\
+69 & DGA\_C2H225\_C2H2\_pwm50\_cycle\_05\_202 & C$_2$H$_2$ & 25 & 50 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (100) & C$_2$H$_2$ & C$_2$H$_2$ (100) \\
+70 & DGA\_H17\_H2\_pwm100\_cycle\_05\_2026-12 & H$_2$ & 17 & 100 & H$_2$ (67) & H$_2$ (80) & H$_2$ (87) & \textcolor{salah}{\textbf{C$_2$H$_4$}} & H$_2$ (70) \\
+71 & DGA\_CH450\_CH4\_pwm70\_cycle\_03\_2026- & CH$_4$ & 50 & 70 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (98) & CH$_4$ & CH$_4$ (100) \\
+72 & DGA\_C2H217\_C2H2\_pwm100\_cycle\_10\_20 & C$_2$H$_2$ & 17 & 100 & C$_2$H$_2$ (97) & C$_2$H$_2$ (100) & C$_2$H$_2$ (100) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+73 & DGA\_H225\_H2\_pwm70\_cycle\_06\_2026-12 & H$_2$ & 25 & 70 & H$_2$ (96) & H$_2$ (62) & H$_2$ (99) & H$_2$ & H$_2$ (87) \\
+74 & DGA\_C2H217\_C2H2\_pwm70\_cycle\_08\_202 & C$_2$H$_2$ & 17 & 70 & C$_2$H$_2$ (98) & C$_2$H$_2$ (99) & C$_2$H$_2$ (100) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+75 & DGA\_C2H425\_C2H4\_pwm20\_cycle\_04\_202 & C$_2$H$_4$ & 25 & 20 & C$_2$H$_4$ (95) & C$_2$H$_4$ (90) & C$_2$H$_4$ (95) & C$_2$H$_4$ & C$_2$H$_4$ (89) \\
+76 & DGA\_H240\_H2\_pwm50\_cycle\_09\_2026-12 & H$_2$ & 40 & 50 & H$_2$ (97) & H$_2$ (88) & H$_2$ (98) & H$_2$ & H$_2$ (92) \\
+77 & DGA\_CH440\_CH4\_pwm70\_cycle\_01\_2026- & CH$_4$ & 40 & 70 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (99) & CH$_4$ & CH$_4$ (99) \\
+78 & DGA\_C2H440\_C2H4\_pwm100\_cycle\_05\_20 & C$_2$H$_4$ & 40 & 100 & C$_2$H$_4$ (98) & C$_2$H$_4$ (96) & C$_2$H$_4$ (100) & C$_2$H$_4$ & C$_2$H$_4$ (96) \\
+79 & DGA\_CH430\_CH4\_pwm100\_cycle\_04\_2026 & CH$_4$ & 30 & 100 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (98) & CH$_4$ & CH$_4$ (98) \\
+80 & DGA\_CH440\_CH4\_pwm70\_cycle\_05\_2026- & CH$_4$ & 40 & 70 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (99) & CH$_4$ & CH$_4$ (100) \\
+81 & DGA\_C2H425\_C2H4\_pwm70\_cycle\_04\_202 & C$_2$H$_4$ & 25 & 70 & C$_2$H$_4$ (98) & C$_2$H$_4$ (96) & C$_2$H$_4$ (99) & C$_2$H$_4$ & C$_2$H$_4$ (97) \\
+82 & DGA\_H240\_H2\_pwm50\_cycle\_07\_2026-12 & H$_2$ & 40 & 50 & H$_2$ (97) & H$_2$ (90) & H$_2$ (98) & H$_2$ & H$_2$ (90) \\
+83 & DGA\_C2H417\_C2H4\_pwm100\_cycle\_08\_20 & C$_2$H$_4$ & 17 & 100 & C$_2$H$_4$ (91) & C$_2$H$_4$ (76) & C$_2$H$_4$ (92) & C$_2$H$_4$ & C$_2$H$_4$ (77) \\
+84 & DGA\_CH450\_CH4\_pwm100\_cycle\_06\_2026 & CH$_4$ & 50 & 100 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (99) & CH$_4$ & CH$_4$ (100) \\
+85 & DGA\_AIR25\_AIR\_pwm20\_cycle\_10\_2026- & AIR & 25 & 20 & AIR (93) & AIR (92) & AIR (97) & AIR & AIR (89) \\
+86 & DGA\_CH425\_CH4\_pwm20\_cycle\_07\_2026- & CH$_4$ & 25 & 20 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (99) & CH$_4$ & CH$_4$ (100) \\
+87 & DGA\_AIR17\_AIR\_pwm100\_cycle\_03\_2026 & AIR & 17 & 100 & AIR (93) & AIR (94) & AIR (98) & AIR & AIR (95) \\
+88 & DGA\_C2H425\_C2H4\_pwm50\_cycle\_10\_202 & C$_2$H$_4$ & 25 & 50 & C$_2$H$_4$ (98) & C$_2$H$_4$ (99) & C$_2$H$_4$ (99) & C$_2$H$_4$ & C$_2$H$_4$ (96) \\
+89 & DGA\_C2H240\_C2H2\_pwm20\_cycle\_05\_202 & C$_2$H$_2$ & 40 & 20 & C$_2$H$_2$ (97) & C$_2$H$_2$ (100) & C$_2$H$_2$ (99) & C$_2$H$_2$ & C$_2$H$_2$ (100) \\
+90 & DGA\_C2H440\_C2H4\_pwm70\_cycle\_10\_202 & C$_2$H$_4$ & 40 & 70 & C$_2$H$_4$ (98) & C$_2$H$_4$ (94) & C$_2$H$_4$ (100) & C$_2$H$_4$ & C$_2$H$_4$ (96) \\
+91 & DGA\_C2H225\_C2H2\_pwm100\_cycle\_09\_20 & C$_2$H$_2$ & 25 & 100 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (98) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+92 & DGA\_AIR50\_AIR\_pwm70\_cycle\_01\_2026- & AIR & 50 & 70 & AIR (93) & AIR (95) & AIR (98) & AIR & AIR (94) \\
+93 & DGA\_AIR25\_AIR\_pwm100\_cycle\_10\_2026 & AIR & 25 & 100 & AIR (93) & AIR (96) & AIR (99) & AIR & AIR (94) \\
+94 & DGA\_H230\_H2\_pwm100\_cycle\_01\_2026-1 & H$_2$ & 30 & 100 & H$_2$ (98) & H$_2$ (80) & H$_2$ (99) & H$_2$ & H$_2$ (91) \\
+95 & DGA\_H17\_H2\_pwm20\_cycle\_08\_2026-12- & H$_2$ & 17 & 20 & H$_2$ (75) & H$_2$ (88) & H$_2$ (92) & \textcolor{salah}{\textbf{AIR}} & H$_2$ (81) \\
+96 & DGA\_H225\_H2\_pwm50\_cycle\_01\_2026-12 & H$_2$ & 25 & 50 & H$_2$ (97) & H$_2$ (81) & H$_2$ (98) & H$_2$ & H$_2$ (89) \\
+97 & DGA\_C2H417\_C2H4\_pwm20\_cycle\_07\_202 & C$_2$H$_4$ & 17 & 20 & C$_2$H$_4$ (97) & C$_2$H$_4$ (66) & C$_2$H$_4$ (98) & C$_2$H$_4$ & C$_2$H$_4$ (93) \\
+98 & DGA\_C2H430\_C2H4\_pwm50\_cycle\_01\_202 & C$_2$H$_4$ & 30 & 50 & C$_2$H$_4$ (95) & C$_2$H$_4$ (71) & C$_2$H$_4$ (94) & C$_2$H$_4$ & C$_2$H$_4$ (89) \\
+99 & DGA\_CH440\_CH4\_pwm100\_cycle\_01\_2026 & CH$_4$ & 40 & 100 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (99) & CH$_4$ & CH$_4$ (99) \\
+100 & DGA\_CH425\_CH4\_pwm70\_cycle\_02\_2026- & CH$_4$ & 25 & 70 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (100) & CH$_4$ & CH$_4$ (100) \\
+101 & DGA\_CH417\_CH4\_pwm100\_cycle\_06\_2026 & CH$_4$ & 17 & 100 & CH$_4$ (95) & CH$_4$ (96) & CH$_4$ (98) & CH$_4$ & CH$_4$ (99) \\
+102 & DGA\_AIR30\_AIR\_pwm50\_cycle\_04\_2026- & AIR & 30 & 50 & AIR (93) & AIR (96) & AIR (98) & AIR & AIR (92) \\
+103 & DGA\_C2H450\_C2H4\_pwm50\_cycle\_07\_202 & C$_2$H$_4$ & 50 & 50 & C$_2$H$_4$ (98) & C$_2$H$_4$ (94) & C$_2$H$_4$ (99) & C$_2$H$_4$ & C$_2$H$_4$ (96) \\
+104 & DGA\_CH425\_CH4\_pwm20\_cycle\_04\_2026- & CH$_4$ & 25 & 20 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (98) & CH$_4$ & CH$_4$ (99) \\
+105 & DGA\_CH450\_CH4\_pwm50\_cycle\_04\_2026- & CH$_4$ & 50 & 50 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (98) & CH$_4$ & CH$_4$ (99) \\
+106 & DGA\_CH417\_CH4\_pwm50\_cycle\_04\_2026- & CH$_4$ & 17 & 50 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (98) & CH$_4$ & CH$_4$ (99) \\
+107 & DGA\_C2H217\_C2H2\_pwm50\_cycle\_07\_202 & C$_2$H$_2$ & 17 & 50 & C$_2$H$_2$ (94) & C$_2$H$_2$ (60) & C$_2$H$_2$ (91) & C$_2$H$_2$ & C$_2$H$_2$ (87) \\
+108 & DGA\_CH430\_CH4\_pwm50\_cycle\_02\_2026- & CH$_4$ & 30 & 50 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (99) & CH$_4$ & CH$_4$ (100) \\
+109 & DGA\_H240\_H2\_pwm20\_cycle\_05\_2026-12 & H$_2$ & 40 & 20 & H$_2$ (97) & H$_2$ (91) & H$_2$ (98) & H$_2$ & H$_2$ (92) \\
+110 & DGA\_AIR17\_AIR\_pwm20\_cycle\_04\_2026- & AIR & 17 & 20 & AIR (93) & AIR (42) & AIR (96) & AIR & AIR (75) \\
+111 & DGA\_C2H250\_C2H2\_pwm20\_cycle\_03\_202 & C$_2$H$_2$ & 50 & 20 & C$_2$H$_2$ (98) & C$_2$H$_2$ (98) & C$_2$H$_2$ (99) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+112 & DGA\_H230\_H2\_pwm70\_cycle\_09\_2026-12 & H$_2$ & 30 & 70 & H$_2$ (97) & H$_2$ (82) & H$_2$ (98) & H$_2$ & H$_2$ (91) \\
+113 & DGA\_CH425\_CH4\_pwm100\_cycle\_07\_2026 & CH$_4$ & 25 & 100 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (99) & CH$_4$ & CH$_4$ (99) \\
+114 & DGA\_H225\_H2\_pwm70\_cycle\_03\_2026-12 & H$_2$ & 25 & 70 & H$_2$ (94) & H$_2$ (71) & H$_2$ (99) & H$_2$ & H$_2$ (88) \\
+115 & DGA\_H230\_H2\_pwm50\_cycle\_10\_2026-12 & H$_2$ & 30 & 50 & H$_2$ (90) & H$_2$ (80) & H$_2$ (92) & H$_2$ & H$_2$ (85) \\
+116 & DGA\_AIR17\_AIR\_pwm70\_cycle\_03\_2026- & AIR & 17 & 70 & AIR (93) & AIR (92) & AIR (99) & AIR & AIR (97) \\
+117 & DGA\_C2H225\_C2H2\_pwm70\_cycle\_03\_202 & C$_2$H$_2$ & 25 & 70 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (99) & C$_2$H$_2$ & C$_2$H$_2$ (100) \\
+118 & DGA\_C2H430\_C2H4\_pwm20\_cycle\_07\_202 & C$_2$H$_4$ & 30 & 20 & C$_2$H$_4$ (93) & C$_2$H$_4$ (86) & C$_2$H$_4$ (93) & C$_2$H$_4$ & C$_2$H$_4$ (82) \\
+119 & DGA\_H240\_H2\_pwm70\_cycle\_03\_2026-12 & H$_2$ & 40 & 70 & H$_2$ (94) & H$_2$ (86) & H$_2$ (96) & H$_2$ & H$_2$ (88) \\
+120 & DGA\_C2H425\_C2H4\_pwm70\_cycle\_01\_202 & C$_2$H$_4$ & 25 & 70 & C$_2$H$_4$ (98) & C$_2$H$_4$ (96) & C$_2$H$_4$ (98) & C$_2$H$_4$ & C$_2$H$_4$ (96) \\
+121 & DGA\_C2H217\_C2H2\_pwm70\_cycle\_01\_202 & C$_2$H$_2$ & 17 & 70 & C$_2$H$_2$ (98) & C$_2$H$_2$ (94) & C$_2$H$_2$ (96) & C$_2$H$_2$ & C$_2$H$_2$ (94) \\
+122 & DGA\_H250\_H2\_pwm70\_cycle\_08\_2026-12 & H$_2$ & 50 & 70 & H$_2$ (94) & H$_2$ (95) & H$_2$ (96) & H$_2$ & H$_2$ (89) \\
+123 & DGA\_C2H250\_C2H2\_pwm50\_cycle\_03\_202 & C$_2$H$_2$ & 50 & 50 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (99) & C$_2$H$_2$ & C$_2$H$_2$ (100) \\
+124 & DGA\_CH450\_CH4\_pwm20\_cycle\_07\_2026- & CH$_4$ & 50 & 20 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (91) & CH$_4$ & CH$_4$ (98) \\
+125 & DGA\_C2H417\_C2H4\_pwm50\_cycle\_10\_202 & C$_2$H$_4$ & 17 & 50 & C$_2$H$_4$ (94) & C$_2$H$_4$ (80) & C$_2$H$_4$ (94) & C$_2$H$_4$ & C$_2$H$_4$ (80) \\
+126 & DGA\_C2H450\_C2H4\_pwm20\_cycle\_09\_202 & C$_2$H$_4$ & 50 & 20 & C$_2$H$_4$ (98) & C$_2$H$_4$ (90) & C$_2$H$_4$ (99) & C$_2$H$_4$ & C$_2$H$_4$ (95) \\
+127 & DGA\_CH430\_CH4\_pwm50\_cycle\_03\_2026- & CH$_4$ & 30 & 50 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (99) & CH$_4$ & CH$_4$ (100) \\
+128 & DGA\_AIR30\_AIR\_pwm20\_cycle\_07\_2026- & AIR & 30 & 20 & AIR (93) & AIR (92) & AIR (98) & AIR & AIR (91) \\
+129 & DGA\_H240\_H2\_pwm70\_cycle\_02\_2026-12 & H$_2$ & 40 & 70 & H$_2$ (95) & H$_2$ (86) & H$_2$ (98) & H$_2$ & H$_2$ (88) \\
+130 & DGA\_AIR40\_AIR\_pwm100\_cycle\_04\_2026 & AIR & 40 & 100 & AIR (93) & AIR (75) & AIR (97) & AIR & AIR (88) \\
+131 & DGA\_AIR40\_AIR\_pwm100\_cycle\_01\_2026 & AIR & 40 & 100 & AIR (93) & AIR (93) & AIR (98) & AIR & AIR (91) \\
+132 & DGA\_C2H240\_C2H2\_pwm50\_cycle\_01\_202 & C$_2$H$_2$ & 40 & 50 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (99) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+133 & DGA\_H17\_H2\_pwm20\_cycle\_06\_2026-12- & H$_2$ & 17 & 20 & H$_2$ (75) & H$_2$ (86) & H$_2$ (92) & \textcolor{salah}{\textbf{AIR}} & H$_2$ (81) \\
+134 & DGA\_CH425\_CH4\_pwm50\_cycle\_07\_2026- & CH$_4$ & 25 & 50 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (100) & CH$_4$ & CH$_4$ (100) \\
+135 & DGA\_H225\_H2\_pwm20\_cycle\_04\_2026-12 & H$_2$ & 25 & 20 & H$_2$ (88) & H$_2$ (74) & H$_2$ (96) & H$_2$ & H$_2$ (89) \\
+136 & DGA\_AIR17\_AIR\_pwm100\_cycle\_10\_2026 & AIR & 17 & 100 & AIR (93) & AIR (90) & AIR (98) & AIR & AIR (94) \\
+137 & DGA\_CH430\_CH4\_pwm20\_cycle\_03\_2026- & CH$_4$ & 30 & 20 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (98) & CH$_4$ & CH$_4$ (99) \\
+138 & DGA\_AIR17\_AIR\_pwm50\_cycle\_07\_2026- & AIR & 17 & 50 & AIR (93) & AIR (94) & AIR (99) & AIR & AIR (95) \\
+139 & DGA\_H250\_H2\_pwm20\_cycle\_01\_2026-12 & H$_2$ & 50 & 20 & H$_2$ (95) & H$_2$ (65) & H$_2$ (96) & H$_2$ & H$_2$ (78) \\
+140 & DGA\_C2H440\_C2H4\_pwm50\_cycle\_03\_202 & C$_2$H$_4$ & 40 & 50 & C$_2$H$_4$ (97) & C$_2$H$_4$ (93) & C$_2$H$_4$ (99) & C$_2$H$_4$ & C$_2$H$_4$ (92) \\
+141 & DGA\_C2H225\_C2H2\_pwm100\_cycle\_03\_20 & C$_2$H$_2$ & 25 & 100 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (99) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+142 & DGA\_AIR30\_AIR\_pwm50\_cycle\_09\_2026- & AIR & 30 & 50 & AIR (93) & AIR (96) & AIR (99) & AIR & AIR (93) \\
+143 & DGA\_C2H430\_C2H4\_pwm20\_cycle\_05\_202 & C$_2$H$_4$ & 30 & 20 & C$_2$H$_4$ (95) & C$_2$H$_4$ (82) & C$_2$H$_4$ (93) & C$_2$H$_4$ & C$_2$H$_4$ (86) \\
+144 & DGA\_CH425\_CH4\_pwm70\_cycle\_05\_2026- & CH$_4$ & 25 & 70 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (100) & CH$_4$ & CH$_4$ (100) \\
+145 & DGA\_C2H417\_C2H4\_pwm70\_cycle\_10\_202 & C$_2$H$_4$ & 17 & 70 & C$_2$H$_4$ (94) & C$_2$H$_4$ (75) & C$_2$H$_4$ (95) & C$_2$H$_4$ & C$_2$H$_4$ (80) \\
+146 & DGA\_AIR40\_AIR\_pwm20\_cycle\_08\_2026- & AIR & 40 & 20 & AIR (93) & AIR (91) & AIR (98) & AIR & AIR (94) \\
+147 & DGA\_H240\_H2\_pwm100\_cycle\_04\_2026-1 & H$_2$ & 40 & 100 & H$_2$ (92) & H$_2$ (84) & H$_2$ (95) & H$_2$ & H$_2$ (86) \\
+148 & DGA\_C2H425\_C2H4\_pwm100\_cycle\_10\_20 & C$_2$H$_4$ & 25 & 100 & C$_2$H$_4$ (98) & C$_2$H$_4$ (95) & C$_2$H$_4$ (98) & C$_2$H$_4$ & C$_2$H$_4$ (94) \\
+149 & DGA\_CH430\_CH4\_pwm20\_cycle\_06\_2026- & CH$_4$ & 30 & 20 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (98) & CH$_4$ & CH$_4$ (99) \\
+150 & DGA\_AIR50\_AIR\_pwm100\_cycle\_05\_2026 & AIR & 50 & 100 & AIR (93) & AIR (74) & AIR (98) & AIR & AIR (92) \\
+151 & DGA\_CH417\_CH4\_pwm50\_cycle\_03\_2026- & CH$_4$ & 17 & 50 & CH$_4$ (96) & CH$_4$ (98) & CH$_4$ (99) & CH$_4$ & CH$_4$ (99) \\
+152 & DGA\_C2H250\_C2H2\_pwm70\_cycle\_06\_202 & C$_2$H$_2$ & 50 & 70 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (98) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+153 & DGA\_H225\_H2\_pwm20\_cycle\_09\_2026-12 & H$_2$ & 25 & 20 & H$_2$ (96) & H$_2$ (86) & H$_2$ (97) & H$_2$ & H$_2$ (88) \\
+154 & DGA\_CH417\_CH4\_pwm70\_cycle\_05\_2026- & CH$_4$ & 17 & 70 & CH$_4$ (96) & CH$_4$ (97) & CH$_4$ (98) & CH$_4$ & CH$_4$ (99) \\
+155 & DGA\_AIR25\_AIR\_pwm70\_cycle\_07\_2026- & AIR & 25 & 70 & AIR (93) & AIR (97) & AIR (98) & AIR & AIR (93) \\
+156 & DGA\_AIR50\_AIR\_pwm70\_cycle\_08\_2026- & AIR & 50 & 70 & AIR (93) & AIR (82) & AIR (98) & AIR & AIR (90) \\
+157 & DGA\_CH440\_CH4\_pwm50\_cycle\_04\_2026- & CH$_4$ & 40 & 50 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (98) & CH$_4$ & CH$_4$ (99) \\
+158 & DGA\_C2H440\_C2H4\_pwm100\_cycle\_03\_20 & C$_2$H$_4$ & 40 & 100 & C$_2$H$_4$ (98) & C$_2$H$_4$ (98) & C$_2$H$_4$ (100) & C$_2$H$_4$ & C$_2$H$_4$ (97) \\
+159 & DGA\_AIR17\_AIR\_pwm20\_cycle\_07\_2026- & AIR & 17 & 20 & AIR (93) & AIR (83) & AIR (98) & AIR & AIR (89) \\
+160 & DGA\_H230\_H2\_pwm100\_cycle\_09\_2026-1 & H$_2$ & 30 & 100 & H$_2$ (97) & H$_2$ (58) & H$_2$ (98) & H$_2$ & H$_2$ (84) \\
+161 & DGA\_AIR40\_AIR\_pwm20\_cycle\_01\_2026- & AIR & 40 & 20 & AIR (93) & AIR (62) & AIR (96) & AIR & AIR (84) \\
+162 & DGA\_C2H230\_C2H2\_pwm50\_cycle\_01\_202 & C$_2$H$_2$ & 30 & 50 & C$_2$H$_2$ (98) & C$_2$H$_2$ (96) & C$_2$H$_2$ (98) & C$_2$H$_2$ & C$_2$H$_2$ (97) \\
+163 & DGA\_H225\_H2\_pwm100\_cycle\_10\_2026-1 & H$_2$ & 25 & 100 & H$_2$ (96) & H$_2$ (82) & H$_2$ (99) & H$_2$ & H$_2$ (92) \\
+164 & DGA\_H250\_H2\_pwm50\_cycle\_09\_2026-12 & H$_2$ & 50 & 50 & H$_2$ (94) & H$_2$ (96) & H$_2$ (97) & H$_2$ & H$_2$ (91) \\
+165 & DGA\_C2H450\_C2H4\_pwm70\_cycle\_09\_202 & C$_2$H$_4$ & 50 & 70 & C$_2$H$_4$ (97) & C$_2$H$_4$ (82) & C$_2$H$_4$ (99) & C$_2$H$_4$ & C$_2$H$_4$ (96) \\
+166 & DGA\_CH430\_CH4\_pwm70\_cycle\_07\_2026- & CH$_4$ & 30 & 70 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (100) & CH$_4$ & CH$_4$ (100) \\
+167 & DGA\_AIR50\_AIR\_pwm100\_cycle\_08\_2026 & AIR & 50 & 100 & AIR (92) & AIR (54) & AIR (97) & AIR & AIR (88) \\
+168 & DGA\_CH440\_CH4\_pwm20\_cycle\_05\_2026- & CH$_4$ & 40 & 20 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (96) & CH$_4$ & CH$_4$ (99) \\
+169 & DGA\_H230\_H2\_pwm50\_cycle\_02\_2026-12 & H$_2$ & 30 & 50 & H$_2$ (96) & H$_2$ (86) & H$_2$ (99) & H$_2$ & H$_2$ (92) \\
+170 & DGA\_AIR17\_AIR\_pwm70\_cycle\_01\_2026- & AIR & 17 & 70 & AIR (93) & AIR (91) & AIR (99) & AIR & AIR (94) \\
+171 & DGA\_CH425\_CH4\_pwm50\_cycle\_06\_2026- & CH$_4$ & 25 & 50 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (100) & CH$_4$ & CH$_4$ (100) \\
+172 & DGA\_H225\_H2\_pwm50\_cycle\_10\_2026-12 & H$_2$ & 25 & 50 & H$_2$ (97) & H$_2$ (82) & H$_2$ (99) & H$_2$ & H$_2$ (88) \\
+173 & DGA\_AIR40\_AIR\_pwm50\_cycle\_05\_2026- & AIR & 40 & 50 & AIR (93) & AIR (91) & AIR (98) & AIR & AIR (90) \\
+174 & DGA\_AIR25\_AIR\_pwm70\_cycle\_03\_2026- & AIR & 25 & 70 & AIR (93) & AIR (65) & AIR (98) & AIR & AIR (89) \\
+175 & DGA\_C2H225\_C2H2\_pwm50\_cycle\_04\_202 & C$_2$H$_2$ & 25 & 50 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (100) & C$_2$H$_2$ & C$_2$H$_2$ (100) \\
+176 & DGA\_CH425\_CH4\_pwm100\_cycle\_05\_2026 & CH$_4$ & 25 & 100 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (99) & CH$_4$ & CH$_4$ (99) \\
+177 & DGA\_H250\_H2\_pwm20\_cycle\_02\_2026-12 & H$_2$ & 50 & 20 & H$_2$ (96) & H$_2$ (91) & H$_2$ (98) & H$_2$ & H$_2$ (90) \\
+178 & DGA\_CH417\_CH4\_pwm70\_cycle\_04\_2026- & CH$_4$ & 17 & 70 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (98) & CH$_4$ & CH$_4$ (99) \\
+179 & DGA\_CH440\_CH4\_pwm20\_cycle\_06\_2026- & CH$_4$ & 40 & 20 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (96) & CH$_4$ & CH$_4$ (99) \\
+180 & DGA\_CH450\_CH4\_pwm100\_cycle\_08\_2026 & CH$_4$ & 50 & 100 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (99) & CH$_4$ & CH$_4$ (100) \\
+181 & DGA\_CH450\_CH4\_pwm70\_cycle\_06\_2026- & CH$_4$ & 50 & 70 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (98) & CH$_4$ & CH$_4$ (99) \\
+182 & DGA\_AIR25\_AIR\_pwm50\_cycle\_10\_2026- & AIR & 25 & 50 & AIR (93) & AIR (97) & AIR (98) & AIR & AIR (91) \\
+183 & DGA\_AIR30\_AIR\_pwm100\_cycle\_05\_2026 & AIR & 30 & 100 & AIR (93) & AIR (97) & AIR (99) & AIR & AIR (94) \\
+184 & DGA\_C2H250\_C2H2\_pwm100\_cycle\_07\_20 & C$_2$H$_2$ & 50 & 100 & C$_2$H$_2$ (97) & C$_2$H$_2$ (100) & C$_2$H$_2$ (96) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+185 & DGA\_C2H430\_C2H4\_pwm70\_cycle\_04\_202 & C$_2$H$_4$ & 30 & 70 & C$_2$H$_4$ (94) & C$_2$H$_4$ (79) & C$_2$H$_4$ (90) & C$_2$H$_4$ & C$_2$H$_4$ (82) \\
+186 & DGA\_CH450\_CH4\_pwm50\_cycle\_06\_2026- & CH$_4$ & 50 & 50 & CH$_4$ (96) & CH$_4$ (100) & CH$_4$ (97) & CH$_4$ & CH$_4$ (99) \\
+187 & DGA\_AIR30\_AIR\_pwm70\_cycle\_03\_2026- & AIR & 30 & 70 & AIR (93) & AIR (97) & AIR (99) & AIR & AIR (93) \\
+188 & DGA\_AIR50\_AIR\_pwm50\_cycle\_03\_2026- & AIR & 50 & 50 & AIR (93) & AIR (95) & AIR (98) & AIR & AIR (92) \\
+189 & DGA\_C2H417\_C2H4\_pwm50\_cycle\_03\_202 & C$_2$H$_4$ & 17 & 50 & C$_2$H$_4$ (67) & C$_2$H$_4$ (82) & \textcolor{salah}{\textbf{H$_2$ (64)}} & \textcolor{salah}{\textbf{H$_2$}} & \textcolor{salah}{\textbf{H$_2$ (61)}} \\
+190 & DGA\_C2H230\_C2H2\_pwm70\_cycle\_05\_202 & C$_2$H$_2$ & 30 & 70 & C$_2$H$_2$ (98) & C$_2$H$_2$ (100) & C$_2$H$_2$ (97) & C$_2$H$_2$ & C$_2$H$_2$ (99) \\
+191 & DGA\_H17\_H2\_pwm50\_cycle\_10\_2026-12- & H$_2$ & 17 & 50 & H$_2$ (75) & H$_2$ (87) & H$_2$ (92) & H$_2$ & H$_2$ (80) \\
+\end{longtable}}
+
+Prediksi salah ditandai merah tebal. Jumlah prediksi salah per model: SNN 1, RF 0, SVM 1, Ridge 7, Ensemble 2.
+\clearpage
+\section{Hasil Klasifikasi Kondisi \emph{Fault}}
+Bagian ini menyajikan hasil lengkap tugas klasifikasi kondisi \emph{fault}, yaitu membedakan N (normal), D1 (\emph{discharge} energi rendah), dan T1 (\emph{thermal fault} $<300$\,\textdegree{}C).
+\subsection{Data dan Konfigurasi}
+Sebanyak 312 rekaman dipakai. Sebarannya per \emph{setpoint} suhu dan per PWM untuk setiap kelas disajikan pada Tabel~\ref{tab:fault-sebaran} dan Tabel~\ref{tab:fault-sebaran-pwm}.
+\begin{table}[H]
+\centering\small
+\caption{Sebaran rekaman per SP dan kelas -- Klasifikasi Kondisi \emph{Fault}}\label{tab:fault-sebaran}
+\begin{tabular}{lrrrr}
+\toprule
+SP (\textdegree{}C) & N & D1 & T1 & Total \\
+\midrule
+20 & 7 & 7 & 7 & 21 \\
+22 & 10 & 10 & 10 & 30 \\
+24 & 7 & 7 & 7 & 21 \\
+26 & 10 & 10 & 10 & 30 \\
+28 & 10 & 10 & 10 & 30 \\
+30 & 10 & 10 & 10 & 30 \\
+32 & 10 & 10 & 10 & 30 \\
+34 & 10 & 10 & 10 & 30 \\
+36 & 10 & 10 & 10 & 30 \\
+38 & 10 & 10 & 10 & 30 \\
+40 & 10 & 10 & 10 & 30 \\
+\textbf{Total} & 104 & 104 & 104 & 312 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\caption{Sebaran rekaman per PWM dan kelas -- Klasifikasi Kondisi \emph{Fault}}\label{tab:fault-sebaran-pwm}
+\begin{tabular}{lrrrr}
+\toprule
+PWM (\%) & N & D1 & T1 & Total \\
+\midrule
+10 & 9 & 9 & 9 & 27 \\
+20 & 9 & 9 & 9 & 27 \\
+30 & 9 & 9 & 9 & 27 \\
+40 & 11 & 11 & 11 & 33 \\
+50 & 11 & 11 & 11 & 33 \\
+60 & 11 & 11 & 11 & 33 \\
+70 & 11 & 11 & 11 & 33 \\
+80 & 11 & 11 & 11 & 33 \\
+90 & 11 & 11 & 11 & 33 \\
+100 & 11 & 11 & 11 & 33 \\
+\textbf{Total} & 104 & 104 & 104 & 312 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Kanal yang dibuang oleh seleksi kanal: \texttt{mos4}, \texttt{mos9}, \texttt{mos11}. Model memakai 22 fitur, yaitu $S_{0}$, $S_{1}$, $S_{2}$, $S_{3}$, $S_{5}$, $S_{6}$, $S_{7}$, $S_{8}$, $S_{10}$, $S_{12}$, $S_{13}$, $R_{0}$, $R_{1}$, $R_{2}$, $R_{3}$, $R_{5}$, $R_{6}$, $R_{7}$, $R_{8}$, $R_{10}$, $R_{12}$, $R_{13}$.
+Parameter pelatihan yang dipakai tercantum pada Tabel~\ref{tab:fault-konfig}.
+\begin{table}[H]
+\centering\small
+\caption{Konfigurasi pelatihan -- Klasifikasi Kondisi \emph{Fault}}\label{tab:fault-konfig}
+\begin{tabular}{ll}
+\toprule
+Parameter & Nilai \\
+\midrule
+\texttt{FAULT\_SENSORS} & semua \\
+\texttt{WARMUP\_RECORDS} & 3 \\
+\texttt{WARMUP\_IDLE\_MIN} & 60 \\
+\texttt{GATE\_FACTOR} & 1.5 \\
+\texttt{REJECT\_CONF} & 0.7 \\
+\texttt{SKIP\_ROWS} & 10 \\
+\texttt{MEDIAN\_WIN} & 5 \\
+\texttt{SAT\_MV} & 3050 \\
+\texttt{FLAT\_SPREAD} & 0.01 \\
+\texttt{MIN\_ROWS} & 200 \\
+\texttt{TEST\_SIZE} & 0.2 \\
+\texttt{SEED} & 42 \\
+\texttt{DEVICE} & cpu \\
+\texttt{SNN.batch\_size} & 128 \\
+\texttt{SNN.beta} & 0.9 \\
+\texttt{SNN.dropout} & 0.1 \\
+\texttt{SNN.epochs} & 300 \\
+\texttt{SNN.lr} & 0.005 \\
+\texttt{SNN.patience} & 25 \\
+\texttt{SNN.random\_state} & 42 \\
+\texttt{SNN.weight\_decay} & 0.001 \\
+Waktu pelatihan tugas & 3.7 menit \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Parameter SNN pada tabel di atas bernilai tetap, sedangkan jumlah neuron, jumlah lapisan, dan langkah waktu dipilih melalui \emph{inner cross-validation}.
+\subsection{Perbandingan Model}
+Tabel~\ref{tab:fault-banding} membandingkan kelima model berdasarkan \emph{nested cross-validation} dan test terkunci.
+\begin{table}[H]
+\centering\small
+\caption{Perbandingan performa model -- Klasifikasi Kondisi \emph{Fault} (\%)}\label{tab:fault-banding}
+\begin{tabular}{lcrrrrr}
+\toprule
+Model & CV akurasi & CV F1 & Latih & \emph{Gap} & Test & F1 test \\
+\midrule
+SNN & 97.61 $\pm$ 2.31 & 97.55 & 99.90 & 2.29 & 98.41 & 98.41 \\
+RF & 97.99 $\pm$ 1.85 & 97.93 & 100.00 & 2.01 & 100.00 & 100.00 \\
+SVM & 97.16 $\pm$ 2.82 & 97.08 & 100.00 & 2.84 & 100.00 & 100.00 \\
+Ridge & 97.57 $\pm$ 2.00 & 97.54 & 99.50 & 1.93 & 96.83 & 96.82 \\
+Ensemble & 98.74 $\pm$ 1.75 & 98.67 & 100.00 & 1.26 & 98.41 & 98.41 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Akurasi test tertinggi dicapai RF sebesar 100.00\%. Seluruh model memiliki \emph{gap} di bawah 5\% (maksimum 2.84\%), sehingga tidak ada indikasi \emph{overfitting}.
+\subsection{Rincian \emph{Nested Cross-Validation}}
+Tabel~\ref{tab:fault-fold} merinci setiap \emph{fold} \emph{outer}, termasuk \emph{hyperparameter} hasil \emph{inner cross-validation} pada \emph{fold} tersebut.
+{\scriptsize
+\begin{longtable}{lrrrrrrrrr>{\raggedright\arraybackslash}p{4.2cm}}
+\caption{Rincian per \emph{fold} \emph{nested CV} -- Klasifikasi Kondisi \emph{Fault} (\%)}\label{tab:fault-fold}\\
+\toprule
+Model & Fold & $N_\mathrm{latih}$ & $N_\mathrm{val}$ & Latih & Val. & F1 & \emph{Gap} & Epoch & Waktu (s) & \emph{Hyperparameter} \\
+\midrule
+\endfirsthead
+\multicolumn{11}{l}{\emph{Lanjutan Tabel \thetable}}\\
+\toprule
+Model & Fold & $N_\mathrm{latih}$ & $N_\mathrm{val}$ & Latih & Val. & F1 & \emph{Gap} & Epoch & Waktu (s) & \emph{Hyperparameter} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{11}{r}{\emph{bersambung ke halaman berikutnya}}\\
+\endfoot
+\bottomrule
+\endlastfoot
+SNN & 1 & 199 & 50 & 100.00 & 100.00 & 100.00 & 0.00 & 300 & 65.9 & hidden=8, n\_layers=1, steps=4 \\
+SNN & 2 & 202 & 47 & 99.50 & 100.00 & 100.00 & -0.50 & 204 & 56.3 & hidden=8, n\_layers=1, steps=4 \\
+SNN & 3 & 196 & 53 & 100.00 & 94.34 & 94.44 & 5.66 & 153 & 57.5 & hidden=8, n\_layers=2, steps=8 \\
+SNN & 4 & 204 & 45 & 100.00 & 95.56 & 95.21 & 4.44 & 205 & 58.4 & hidden=8, n\_layers=2, steps=8 \\
+SNN & 5 & 195 & 54 & 100.00 & 98.15 & 98.11 & 1.85 & 248 & 64.8 & hidden=8, n\_layers=1, steps=4 \\
+RF & 1 & 199 & 50 & 100.00 & 100.00 & 100.00 & 0.00 & -- & 3.8 & max\_depth=6, n\_estimators=50 \\
+RF & 2 & 202 & 47 & 100.00 & 100.00 & 100.00 & 0.00 & -- & 1.9 & max\_depth=6, n\_estimators=50 \\
+RF & 3 & 196 & 53 & 100.00 & 96.23 & 96.28 & 3.77 & -- & 1.8 & max\_depth=6, n\_estimators=50 \\
+RF & 4 & 204 & 45 & 100.00 & 95.56 & 95.24 & 4.44 & -- & 1.9 & max\_depth=6, n\_estimators=50 \\
+RF & 5 & 195 & 54 & 100.00 & 98.15 & 98.11 & 1.85 & -- & 2.4 & max\_depth=6, n\_estimators=50 \\
+SVM & 1 & 199 & 50 & 100.00 & 100.00 & 100.00 & 0.00 & -- & 0.2 & C=100, gamma=0.01 \\
+SVM & 2 & 202 & 47 & 100.00 & 100.00 & 100.00 & 0.00 & -- & 0.2 & C=100, gamma=0.01 \\
+SVM & 3 & 196 & 53 & 100.00 & 94.34 & 94.44 & 5.66 & -- & 0.2 & C=100, gamma=0.01 \\
+SVM & 4 & 204 & 45 & 100.00 & 93.33 & 92.85 & 6.67 & -- & 0.2 & C=10, gamma=0.01 \\
+SVM & 5 & 195 & 54 & 100.00 & 98.15 & 98.11 & 1.85 & -- & 0.2 & C=100, gamma=0.01 \\
+Ridge & 1 & 199 & 50 & 99.50 & 96.00 & 96.06 & 3.50 & -- & 0.1 & alpha=0.1 \\
+Ridge & 2 & 202 & 47 & 99.50 & 100.00 & 100.00 & -0.50 & -- & 0.1 & alpha=0.1 \\
+Ridge & 3 & 196 & 53 & 99.49 & 100.00 & 100.00 & -0.51 & -- & 0.1 & alpha=0.1 \\
+Ridge & 4 & 204 & 45 & 99.02 & 95.56 & 95.24 & 3.46 & -- & 0.1 & alpha=0.1 \\
+Ridge & 5 & 195 & 54 & 100.00 & 96.30 & 96.39 & 3.70 & -- & 0.1 & alpha=0.1 \\
+Ensemble & 1 & 199 & 50 & 100.00 & 100.00 & 100.00 & 0.00 & -- & 0.3 & -- \\
+Ensemble & 2 & 202 & 47 & 100.00 & 100.00 & 100.00 & 0.00 & -- & 0.3 & -- \\
+Ensemble & 3 & 196 & 53 & 100.00 & 100.00 & 100.00 & 0.00 & -- & 0.3 & -- \\
+Ensemble & 4 & 204 & 45 & 100.00 & 95.56 & 95.21 & 4.44 & -- & 0.3 & -- \\
+Ensemble & 5 & 195 & 54 & 100.00 & 98.15 & 98.11 & 1.85 & -- & 0.3 & -- \\
+\end{longtable}}
+
+Variasi kecil antar-\emph{fold} menunjukkan model stabil terhadap kondisi SP$\times$PWM yang ditahan.
+\subsection{Pemilihan \emph{Hyperparameter}}
+Tabel~\ref{tab:fault-hp} membandingkan kandidat dengan skor \emph{inner CV} tertinggi dan kandidat yang akhirnya dipilih dengan \emph{one-standard-error rule}.
+\begin{table}[H]
+\centering\footnotesize
+\caption{\emph{Hyperparameter} terpilih -- Klasifikasi Kondisi \emph{Fault}}\label{tab:fault-hp}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{4cm}>{\raggedright\arraybackslash}p{4.6cm}rc}
+\toprule
+Model & Dipilih & Terbaik \emph{inner CV} (F1) & F1 dipilih & Epoch stop/terbaik \\
+\midrule
+SNN & hidden=8, n\_layers=1, steps=4 & hidden=16, n\_layers=1, steps=4 (99.21) & 98.81 & 167 / 142 \\
+RF & max\_depth=6, n\_estimators=50 & max\_depth=6, n\_estimators=100 (97.61) & 97.19 & -- \\
+SVM & C=100, gamma=0.01 & C=100, gamma=0.01 (98.41) & 98.41 & -- \\
+Ridge & alpha=1 & alpha=1 (98.82) & 98.82 & -- \\
+Ensemble & -- & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Bila kandidat yang dipilih berbeda dari kandidat terbaik, selisih skornya masih dalam satu simpangan baku, sehingga model yang lebih ringan dipakai tanpa kehilangan performa yang berarti.
+\subsection{Metrik per Kelas pada Test Terkunci}
+Tabel~\ref{tab:fault-kelas} menyajikan \emph{precision}, \emph{recall}, dan F1 setiap kelas pada test terkunci, termasuk rata-rata makro dan berbobot.
+{\footnotesize
+\begin{longtable}{llrrrr}
+\caption{Metrik per kelas pada test terkunci -- Klasifikasi Kondisi \emph{Fault} (\%)}\label{tab:fault-kelas}\\
+\toprule
+Model & Kelas & \emph{Precision} & \emph{Recall} & F1 & \emph{Support} \\
+\midrule
+\endfirsthead
+\multicolumn{6}{l}{\emph{Lanjutan Tabel \thetable}}\\
+\toprule
+Model & Kelas & \emph{Precision} & \emph{Recall} & F1 & \emph{Support} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{6}{r}{\emph{bersambung ke halaman berikutnya}}\\
+\endfoot
+\bottomrule
+\endlastfoot
+SNN & N & 100.0 & 100.0 & 100.0 & 21 \\
+SNN & D1 & 95.5 & 100.0 & 97.7 & 21 \\
+SNN & T1 & 100.0 & 95.2 & 97.6 & 21 \\
+SNN & macro avg & 98.5 & 98.4 & 98.4 & 63 \\
+SNN & weighted avg & 98.5 & 98.4 & 98.4 & 63 \\
+RF & N & 100.0 & 100.0 & 100.0 & 21 \\
+RF & D1 & 100.0 & 100.0 & 100.0 & 21 \\
+RF & T1 & 100.0 & 100.0 & 100.0 & 21 \\
+RF & macro avg & 100.0 & 100.0 & 100.0 & 63 \\
+RF & weighted avg & 100.0 & 100.0 & 100.0 & 63 \\
+SVM & N & 100.0 & 100.0 & 100.0 & 21 \\
+SVM & D1 & 100.0 & 100.0 & 100.0 & 21 \\
+SVM & T1 & 100.0 & 100.0 & 100.0 & 21 \\
+SVM & macro avg & 100.0 & 100.0 & 100.0 & 63 \\
+SVM & weighted avg & 100.0 & 100.0 & 100.0 & 63 \\
+Ridge & N & 100.0 & 100.0 & 100.0 & 21 \\
+Ridge & D1 & 91.3 & 100.0 & 95.5 & 21 \\
+Ridge & T1 & 100.0 & 90.5 & 95.0 & 21 \\
+Ridge & macro avg & 97.1 & 96.8 & 96.8 & 63 \\
+Ridge & weighted avg & 97.1 & 96.8 & 96.8 & 63 \\
+Ensemble & N & 100.0 & 100.0 & 100.0 & 21 \\
+Ensemble & D1 & 95.5 & 100.0 & 97.7 & 21 \\
+Ensemble & T1 & 100.0 & 95.2 & 97.6 & 21 \\
+Ensemble & macro avg & 98.5 & 98.4 & 98.4 & 63 \\
+Ensemble & weighted avg & 98.5 & 98.4 & 98.4 & 63 \\
+\end{longtable}}
+
+Kelas dengan \emph{recall} terendah adalah kelas yang paling sering salah dikenali.
+\subsection{\emph{Confusion Matrix}}
+Gambar~\ref{fig:fault-cm-test} dan Gambar~\ref{fig:fault-cm-cv} menampilkan \emph{confusion matrix} setiap model pada test terkunci dan pada gabungan prediksi \emph{outer fold}.
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{fault/cm_SNN_test.png}\caption{SNN}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{fault/cm_RF_test.png}\caption{RF}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{fault/cm_SVM_test.png}\caption{SVM}\end{subfigure}\\[4pt]
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{fault/cm_Ridge_test.png}\caption{Ridge}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{fault/cm_Ensemble_test.png}\caption{Ensemble}\end{subfigure}\hfill
+\caption{\emph{Confusion matrix} test terkunci -- Klasifikasi Kondisi \emph{Fault}}\label{fig:fault-cm-test}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{fault/cm_SNN_cv.png}\caption{SNN}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{fault/cm_RF_cv.png}\caption{RF}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{fault/cm_SVM_cv.png}\caption{SVM}\end{subfigure}\\[4pt]
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{fault/cm_Ridge_cv.png}\caption{Ridge}\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\textwidth}\centering\includegraphics[width=\linewidth]{fault/cm_Ensemble_cv.png}\caption{Ensemble}\end{subfigure}\hfill
+\caption{\emph{Confusion matrix} \emph{nested CV} -- Klasifikasi Kondisi \emph{Fault}}\label{fig:fault-cm-cv}
+\end{figure}
+
+Elemen diagonal menunjukkan prediksi benar, sedangkan elemen di luar diagonal menunjukkan pasangan kelas yang tertukar.
+\subsection{Uji Ketahanan LOTO}
+Pada uji LOTO, satu \emph{setpoint} suhu ditahan sebagai data uji dan model dilatih pada \emph{setpoint} suhu lainnya. Tabel~\ref{tab:fault-LOTO} menyajikan akurasi untuk setiap \emph{setpoint} suhu yang ditahan.
+\begin{table}[H]
+\centering\small
+\caption{Akurasi LOTO per \emph{setpoint} suhu -- Klasifikasi Kondisi \emph{Fault} (\%)}\label{tab:fault-LOTO}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrrrrrrr}
+\toprule
+Model & SP20 & SP22 & SP24 & SP26 & SP28 & SP30 & SP32 & SP34 & SP36 & SP38 & SP40 & Total \\
+\midrule
+SNN & 100.0 & 70.0 & 85.7 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 96.15 \\
+RF & 81.0 & 66.7 & 71.4 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 93.3 & 92.95 \\
+SVM & 95.2 & 90.0 & 76.2 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 97.12 \\
+Ridge & 66.7 & 70.0 & 95.2 & 100.0 & 96.7 & 90.0 & 96.7 & 100.0 & 100.0 & 100.0 & 100.0 & 92.95 \\
+Ensemble & 100.0 & 66.7 & 85.7 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 95.83 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Titik terlemah tiap model: SNN terlemah pada SP22 (70.0\%); RF terlemah pada SP22 (66.7\%); SVM terlemah pada SP24 (76.2\%); Ridge terlemah pada SP20 (66.7\%); Ensemble terlemah pada SP22 (66.7\%). Penurunan pada suhu di ujung rentang menunjukkan keterbatasan model mengekstrapolasi suhu di luar data latih.
+\subsection{Uji Ketahanan LOPO}
+Pada uji LOPO, satu PWM ditahan sebagai data uji dan model dilatih pada PWM lainnya. Tabel~\ref{tab:fault-LOPO} menyajikan akurasi untuk setiap PWM yang ditahan.
+\begin{table}[H]
+\centering\small
+\caption{Akurasi LOPO per PWM -- Klasifikasi Kondisi \emph{Fault} (\%)}\label{tab:fault-LOPO}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrrrrrr}
+\toprule
+Model & PWM10 & PWM20 & PWM30 & PWM40 & PWM50 & PWM60 & PWM70 & PWM80 & PWM90 & PWM100 & Total \\
+\midrule
+SNN & 59.3 & 96.3 & 100.0 & 100.0 & 93.9 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 95.51 \\
+RF & 96.3 & 100.0 & 100.0 & 97.0 & 93.9 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 98.72 \\
+SVM & 96.3 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 99.68 \\
+Ridge & 81.5 & 100.0 & 100.0 & 97.0 & 97.0 & 100.0 & 100.0 & 100.0 & 100.0 & 97.0 & 97.44 \\
+Ensemble & 74.1 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 100.0 & 97.76 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Titik terlemah tiap model: SNN terlemah pada PWM10 (59.3\%); RF terlemah pada PWM50 (93.9\%); SVM terlemah pada PWM10 (96.3\%); Ridge terlemah pada PWM10 (81.5\%); Ensemble terlemah pada PWM10 (74.1\%). Hasil ini menggambarkan ketahanan model terhadap perubahan daya pemanas.
+\subsection{Kurva Belajar SNN}
+Gambar~\ref{fig:fault-kurva} memperlihatkan \emph{loss} latih dan validasi SNN final. Pelatihan berhenti pada \emph{epoch} 167 dengan \emph{epoch} terbaik 142.
+\begin{figure}[H]\centering\includegraphics[width=0.7\textwidth]{fault/snn_learning_curve.png}\caption{Kurva belajar SNN -- Klasifikasi Kondisi \emph{Fault}}\label{fig:fault-kurva}\end{figure}
+\emph{Loss} validasi yang ikut turun dan tidak berbalik naik menunjukkan \emph{early stopping} mencegah \emph{overfitting}.
+\subsection{Ukuran Model dan Waktu Inferensi}
+Tabel~\ref{tab:fault-ukuran} membandingkan ukuran model final dan waktu inferensi per rekaman.
+\begin{table}[H]
+\centering\small
+\caption{Ukuran model dan waktu komputasi -- Klasifikasi Kondisi \emph{Fault}}\label{tab:fault-ukuran}
+\begin{tabular}{lrrrr}
+\toprule
+Model & Parameter & Ukuran (KB) & Inferensi (ms/sampel) & Waktu latih (menit) \\
+\midrule
+SNN & 255 & 1.0 & 1.140 & 6.4 \\
+RF & -- & 123.5 & 17.557 & 0.3 \\
+SVM & -- & 14.4 & 0.451 & 0.0 \\
+Ridge & -- & 2.2 & 0.466 & 0.0 \\
+Ensemble & -- & 635.6 & 32.540 & 0.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Ukuran SNN dihitung dari jumlah bobot, bias, dan parameter standarisasi dalam 32-bit, sedangkan model lain dihitung dari ukuran objek tersimpan. Waktu inferensi diukur pada lingkungan pelatihan, bukan pada perangkat akhir.
+\subsection{Prediksi per Sampel Test Terkunci}
+Tabel~\ref{tab:fault-sampel} mencantumkan prediksi setiap model untuk setiap rekaman test beserta keyakinannya (\%).
+{\scriptsize
+\begin{longtable}{rlcrrccccc}
+\caption{Prediksi per sampel test terkunci -- Klasifikasi Kondisi \emph{Fault}}\label{tab:fault-sampel}\\
+\toprule
+No & File & Asli & SP & PWM & SNN & RF & SVM & Ridge & Ensemble \\
+\midrule
+\endfirsthead
+\multicolumn{10}{l}{\emph{Lanjutan Tabel \thetable}}\\
+\toprule
+No & File & Asli & SP & PWM & SNN & RF & SVM & Ridge & Ensemble \\
+\midrule
+\endhead
+\midrule
+\multicolumn{10}{r}{\emph{bersambung ke halaman berikutnya}}\\
+\endfoot
+\bottomrule
+\endlastfoot
+1 & DGA\_N\_N\_T24\_pwm90\_cycle\_09\_2026-12 & N & 24 & 90 & N (98) & N (86) & N (98) & N & N (98) \\
+2 & DGA\_D1\_D1\_T20\_pwm50\_cycle\_05\_2026- & D1 & 20 & 50 & D1 (94) & D1 (86) & D1 (99) & D1 & D1 (89) \\
+3 & DGA\_D1\_D1\_T26\_pwm80\_cycle\_18\_2026- & D1 & 26 & 80 & D1 (94) & D1 (100) & D1 (99) & D1 & D1 (96) \\
+4 & DGA\_D1\_D1\_T28\_pwm70\_cycle\_27\_2026- & D1 & 28 & 70 & D1 (94) & D1 (100) & D1 (99) & D1 & D1 (96) \\
+5 & DGA\_D1\_D1\_T34\_pwm40\_cycle\_54\_2026- & D1 & 34 & 40 & D1 (97) & D1 (100) & D1 (98) & D1 & D1 (97) \\
+6 & DGA\_D1\_D1\_T20\_pwm40\_cycle\_04\_2026- & D1 & 20 & 40 & D1 (94) & D1 (81) & D1 (97) & D1 & D1 (83) \\
+7 & DGA\_N\_N\_T32\_pwm40\_cycle\_44\_2026-12 & N & 32 & 40 & N (96) & N (100) & N (98) & N & N (97) \\
+8 & DGA\_D1\_D1\_T34\_pwm10\_cycle\_51\_2026- & D1 & 34 & 10 & D1 (97) & D1 (76) & D1 (95) & D1 & D1 (90) \\
+9 & DGA\_T1\_T1\_T34\_pwm20\_cycle\_52\_2026- & T1 & 34 & 20 & T1 (98) & T1 (98) & T1 (100) & T1 & T1 (100) \\
+10 & DGA\_D1\_D1\_T24\_pwm100\_cycle\_10\_2026 & D1 & 24 & 100 & D1 (94) & D1 (65) & D1 (98) & D1 & D1 (92) \\
+11 & DGA\_T1\_T1\_T38\_pwm30\_cycle\_73\_2026- & T1 & 38 & 30 & T1 (98) & T1 (100) & T1 (100) & T1 & T1 (100) \\
+12 & DGA\_N\_N\_T36\_pwm80\_cycle\_68\_2026-12 & N & 36 & 80 & N (98) & N (100) & N (99) & N & N (99) \\
+13 & DGA\_N\_N\_T26\_pwm20\_cycle\_12\_2026-12 & N & 26 & 20 & N (97) & N (95) & N (99) & N & N (96) \\
+14 & DGA\_T1\_T1\_T30\_pwm90\_cycle\_39\_2026- & T1 & 30 & 90 & T1 (90) & T1 (100) & T1 (93) & T1 & T1 (95) \\
+15 & DGA\_T1\_T1\_T40\_pwm50\_cycle\_85\_2026- & T1 & 40 & 50 & T1 (98) & T1 (100) & T1 (99) & T1 & T1 (100) \\
+16 & DGA\_T1\_T1\_T20\_pwm50\_cycle\_05\_2026- & T1 & 20 & 50 & T1 (87) & T1 (53) & T1 (95) & T1 & T1 (75) \\
+17 & DGA\_N\_N\_T38\_pwm100\_cycle\_80\_2026-1 & N & 38 & 100 & N (98) & N (100) & N (99) & N & N (98) \\
+18 & DGA\_N\_N\_T30\_pwm20\_cycle\_32\_2026-12 & N & 30 & 20 & N (95) & N (91) & N (96) & N & N (91) \\
+19 & DGA\_T1\_T1\_T20\_pwm100\_cycle\_10\_2026 & T1 & 20 & 100 & T1 (87) & T1 (80) & T1 (98) & T1 & T1 (84) \\
+20 & DGA\_T1\_T1\_T38\_pwm20\_cycle\_72\_2026- & T1 & 38 & 20 & T1 (98) & T1 (100) & T1 (100) & T1 & T1 (100) \\
+21 & DGA\_N\_N\_T26\_pwm90\_cycle\_19\_2026-12 & N & 26 & 90 & N (98) & N (98) & N (98) & N & N (98) \\
+22 & DGA\_D1\_D1\_T38\_pwm20\_cycle\_72\_2026- & D1 & 38 & 20 & D1 (97) & D1 (95) & D1 (95) & D1 & D1 (96) \\
+23 & DGA\_T1\_T1\_T34\_pwm60\_cycle\_56\_2026- & T1 & 34 & 60 & T1 (98) & T1 (100) & T1 (100) & T1 & T1 (100) \\
+24 & DGA\_N\_N\_T20\_pwm90\_cycle\_09\_2026-12 & N & 20 & 90 & N (98) & N (98) & N (99) & N & N (99) \\
+25 & DGA\_N\_N\_T32\_pwm50\_cycle\_45\_2026-12 & N & 32 & 50 & N (98) & N (98) & N (99) & N & N (98) \\
+26 & DGA\_D1\_D1\_T36\_pwm80\_cycle\_68\_2026- & D1 & 36 & 80 & D1 (97) & D1 (100) & D1 (99) & D1 & D1 (98) \\
+27 & DGA\_D1\_D1\_T40\_pwm80\_cycle\_88\_2026- & D1 & 40 & 80 & D1 (93) & D1 (95) & D1 (93) & D1 & D1 (94) \\
+28 & DGA\_T1\_T1\_T32\_pwm60\_cycle\_46\_2026- & T1 & 32 & 60 & T1 (98) & T1 (100) & T1 (99) & T1 & T1 (99) \\
+29 & DGA\_D1\_D1\_T36\_pwm100\_cycle\_70\_2026 & D1 & 36 & 100 & D1 (97) & D1 (100) & D1 (99) & D1 & D1 (98) \\
+30 & DGA\_N\_N\_T28\_pwm60\_cycle\_26\_2026-12 & N & 28 & 60 & N (98) & N (100) & N (98) & N & N (98) \\
+31 & DGA\_T1\_T1\_T26\_pwm50\_cycle\_15\_2026- & T1 & 26 & 50 & T1 (98) & T1 (96) & T1 (98) & T1 & T1 (96) \\
+32 & DGA\_D1\_D1\_T22\_pwm60\_cycle\_16\_2026- & D1 & 22 & 60 & D1 (94) & D1 (98) & D1 (92) & D1 & D1 (91) \\
+33 & DGA\_T1\_T1\_T36\_pwm100\_cycle\_70\_2026 & T1 & 36 & 100 & T1 (98) & T1 (100) & T1 (100) & T1 & T1 (100) \\
+34 & DGA\_N\_N\_T40\_pwm100\_cycle\_90\_2026-1 & N & 40 & 100 & N (98) & N (97) & N (98) & N & N (96) \\
+35 & DGA\_D1\_D1\_T32\_pwm10\_cycle\_41\_2026- & D1 & 32 & 10 & D1 (91) & D1 (77) & D1 (92) & D1 & D1 (74) \\
+36 & DGA\_D1\_D1\_T32\_pwm90\_cycle\_49\_2026- & D1 & 32 & 90 & D1 (97) & D1 (86) & D1 (98) & D1 & D1 (93) \\
+37 & DGA\_T1\_T1\_T26\_pwm100\_cycle\_20\_2026 & T1 & 26 & 100 & T1 (98) & T1 (90) & T1 (78) & T1 & T1 (69) \\
+38 & DGA\_T1\_T1\_T40\_pwm30\_cycle\_83\_2026- & T1 & 40 & 30 & T1 (98) & T1 (100) & T1 (100) & T1 & T1 (100) \\
+39 & DGA\_N\_N\_T22\_pwm100\_cycle\_20\_2026-1 & N & 22 & 100 & N (98) & N (100) & N (99) & N & N (100) \\
+40 & DGA\_T1\_T1\_T24\_pwm60\_cycle\_06\_2026- & T1 & 24 & 60 & T1 (98) & T1 (90) & T1 (97) & T1 & T1 (94) \\
+41 & DGA\_N\_N\_T30\_pwm60\_cycle\_36\_2026-12 & N & 30 & 60 & N (98) & N (100) & N (99) & N & N (99) \\
+42 & DGA\_N\_N\_T38\_pwm20\_cycle\_72\_2026-12 & N & 38 & 20 & N (98) & N (92) & N (98) & N & N (96) \\
+43 & DGA\_D1\_D1\_T38\_pwm100\_cycle\_80\_2026 & D1 & 38 & 100 & D1 (97) & D1 (100) & D1 (98) & D1 & D1 (98) \\
+44 & DGA\_T1\_T1\_T28\_pwm100\_cycle\_30\_2026 & T1 & 28 & 100 & T1 (97) & T1 (100) & T1 (99) & T1 & T1 (96) \\
+45 & DGA\_T1\_T1\_T22\_pwm50\_cycle\_15\_2026- & T1 & 22 & 50 & \textcolor{salah}{\textbf{D1 (52)}} & T1 (70) & T1 (98) & \textcolor{salah}{\textbf{D1}} & \textcolor{salah}{\textbf{D1 (46)}} \\
+46 & DGA\_N\_N\_T34\_pwm60\_cycle\_56\_2026-12 & N & 34 & 60 & N (98) & N (100) & N (99) & N & N (98) \\
+47 & DGA\_N\_N\_T22\_pwm20\_cycle\_12\_2026-12 & N & 22 & 20 & N (98) & N (93) & N (98) & N & N (92) \\
+48 & DGA\_D1\_D1\_T28\_pwm60\_cycle\_26\_2026- & D1 & 28 & 60 & D1 (94) & D1 (100) & D1 (99) & D1 & D1 (96) \\
+49 & DGA\_N\_N\_T36\_pwm30\_cycle\_63\_2026-12 & N & 36 & 30 & N (98) & N (100) & N (99) & N & N (99) \\
+50 & DGA\_D1\_D1\_T30\_pwm10\_cycle\_31\_2026- & D1 & 30 & 10 & D1 (91) & D1 (90) & D1 (90) & D1 & D1 (86) \\
+51 & DGA\_T1\_T1\_T32\_pwm10\_cycle\_41\_2026- & T1 & 32 & 10 & T1 (97) & T1 (96) & T1 (96) & \textcolor{salah}{\textbf{D1}} & T1 (87) \\
+52 & DGA\_D1\_D1\_T40\_pwm60\_cycle\_86\_2026- & D1 & 40 & 60 & D1 (93) & D1 (97) & D1 (97) & D1 & D1 (97) \\
+53 & DGA\_N\_N\_T24\_pwm80\_cycle\_08\_2026-12 & N & 24 & 80 & N (98) & N (84) & N (98) & N & N (97) \\
+54 & DGA\_N\_N\_T34\_pwm90\_cycle\_59\_2026-12 & N & 34 & 90 & N (98) & N (98) & N (99) & N & N (99) \\
+55 & DGA\_N\_N\_T28\_pwm90\_cycle\_29\_2026-12 & N & 28 & 90 & N (96) & N (100) & N (98) & N & N (98) \\
+56 & DGA\_D1\_D1\_T30\_pwm30\_cycle\_33\_2026- & D1 & 30 & 30 & D1 (94) & D1 (97) & D1 (98) & D1 & D1 (96) \\
+57 & DGA\_T1\_T1\_T22\_pwm60\_cycle\_16\_2026- & T1 & 22 & 60 & T1 (89) & T1 (80) & T1 (98) & T1 & T1 (88) \\
+58 & DGA\_T1\_T1\_T28\_pwm80\_cycle\_28\_2026- & T1 & 28 & 80 & T1 (98) & T1 (100) & T1 (99) & T1 & T1 (98) \\
+59 & DGA\_T1\_T1\_T30\_pwm20\_cycle\_32\_2026- & T1 & 30 & 20 & T1 (98) & T1 (100) & T1 (100) & T1 & T1 (100) \\
+60 & DGA\_T1\_T1\_T36\_pwm40\_cycle\_64\_2026- & T1 & 36 & 40 & T1 (98) & T1 (100) & T1 (100) & T1 & T1 (100) \\
+61 & DGA\_D1\_D1\_T22\_pwm20\_cycle\_12\_2026- & D1 & 22 & 20 & D1 (94) & D1 (88) & D1 (74) & D1 & D1 (70) \\
+62 & DGA\_D1\_D1\_T26\_pwm90\_cycle\_19\_2026- & D1 & 26 & 90 & D1 (94) & D1 (100) & D1 (99) & D1 & D1 (96) \\
+63 & DGA\_N\_N\_T40\_pwm30\_cycle\_83\_2026-12 & N & 40 & 30 & N (98) & N (98) & N (97) & N & N (95) \\
+\end{longtable}}
+
+Prediksi salah ditandai merah tebal. Jumlah prediksi salah per model: SNN 1, RF 0, SVM 0, Ridge 2, Ensemble 1.
+\subsection{Kontribusi Sensor}
+Kontribusi sensor dihitung dengan metode \emph{occlusion}: fitur $S$ dan $R$ satu sensor diganti nilai rata-rata data latih, lalu dihitung turunnya probabilitas kelas yang dipilih model. Nilai yang besar berarti sensor tersebut menentukan keputusan. Tabel~\ref{tab:fault-kontrib} menyajikan rata-rata kontribusi tiap sensor per kelas untuk model SNN.
+\begin{table}[H]
+\centering\footnotesize
+\caption{Kontribusi sensor per kelas (\%) -- SNN}\label{tab:fault-kontrib}
+\begin{tabular}{llrrr}
+\toprule
+Sensor & Gas sasaran & N & D1 & T1 \\
+\midrule
+TGS813 & CH4 & 1.0 & 4.2 & 18.6 \\
+TGS2600 & H2 & 12.9 & 3.4 & 4.1 \\
+MQ-2 & hidrokarbon & 2.4 & 11.4 & 0.7 \\
+TGS2610 & hidrokarbon & 4.5 & 6.5 & 6.0 \\
+MQ-5 & hidrokarbon & -0.2 & 5.9 & 5.1 \\
+MQ-3 & uap organik & 0.7 & 3.7 & 0.8 \\
+MQ-7 & CO & 0.5 & 1.3 & 3.3 \\
+MQ-8 & H2 & 3.0 & 0.2 & 0.9 \\
+MQ-9 & CO & 2.5 & 0.3 & 1.9 \\
+MQ-4 & CH4 & -0.1 & 0.4 & 1.5 \\
+MQ-135 & uap organik & 1.2 & 1.1 & 0.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Sensor dengan kontribusi negatif justru menurunkan keyakinan model bila nilainya dipertahankan. Karena sensor MOS tidak selektif, kontribusi menunjukkan sensor yang paling membedakan kelas, bukan gas yang paling banyak.
+\clearpage
+\section{Uji Data \emph{Unseen} dengan Model Final}
+Data \emph{unseen} diambil terpisah dan tidak pernah dipakai saat pelatihan. Prediksi dibuat dengan \texttt{predict.py} memakai model final. Rekaman minyak trafo harus diklasifikasikan dengan benar, sedangkan minyak non-trafo harus ditolak sebagai \emph{tidak dikenal} oleh \emph{novelty gate}. Keputusan dengan keyakinan di bawah 70\% dinyatakan \emph{perlu ukur ulang} dan dihitung sebagai keputusan tidak benar. Hasil per rekaman disajikan pada Tabel~\ref{tab:unseen-rekaman}.
+\begin{table}[H]
+\centering\footnotesize
+\caption{Hasil uji data \emph{unseen} per rekaman}\label{tab:unseen-rekaman}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrccccc}
+\toprule
+Folder & Harapan & N & SNN & RF & SVM & Ridge & Ensemble \\
+\midrule
+D1 & D1 & 2 & 2/2 & 0/2 & 2/2 & 2/2 & 1/2 \\
+DGA\_20c\_mnykAtsiri\_PWM100\_Normal\_2026-12-01T16-20-28 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_mnykAtsiri\_PWM10\_Normal\_2026-12-01T16-42-07 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_mnykAtsiri\_PWM20\_Normal\_2026-12-01T16-47-20 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_mnykAtsiri\_PWM30\_Normal\_2026-12-01T17-17-36 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_mnykAtsiri\_PWM40\_Normal\_2026-12-01T17-33-52 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_mnykAtsiri\_PWM50\_Normal\_2026-12-01T17-39-59 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_mnykAtsiri\_PWM60\_Normal\_2026-12-01T17-45-10 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_mnykAtsiri\_PWM70\_Normal\_2026-12-01T17-51-09 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_mnykAtsiri\_PWM80\_Normal\_2026-12-01T17-56-43 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_mnykAtsiri\_PWM90\_Normal\_2026-12-01T18-02-08 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_mnykAtsiri\_PWM100\_Normal\_2026-12-01T14-16-40 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_mnykAtsiri\_PWM10\_Normal\_2026-12-01T17-12-01 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_mnykAtsiri\_PWM20\_Normal\_2026-12-01T17-06-49 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_mnykAtsiri\_PWM30\_Normal\_2026-12-01T17-01-24 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_mnykAtsiri\_PWM40\_Normal\_2026-12-01T16-52-50 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_mnykAtsiri\_PWM50\_Normal\_2026-12-01T16-31-11 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_mnykAtsiri\_PWM60\_Normal\_2026-12-01T16-25-52 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_mnykAtsiri\_PWM70\_Normal\_2026-12-01T15-16-00 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_mnykAtsiri\_PWM80\_Normal\_2026-12-01T15-01-35 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_mnykAtsiri\_PWM90\_Normal\_2026-12-01T14-30-18 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_mnykAtsiri\_PWM100\_Baseline\_2026-11-30T11-31-50 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_mnykAtsiri\_PWM10\_Baseline\_2026-11-30T12-38-44 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_mnykAtsiri\_PWM20\_Baseline\_2026-11-30T12-33-35 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_mnykAtsiri\_PWM30\_Baseline\_2026-11-30T12-28-22 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_mnykAtsiri\_PWM40\_Baseline\_2026-11-30T12-23-01 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_mnykAtsiri\_PWM50\_Baseline\_2026-11-30T12-17-25 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_mnykAtsiri\_PWM60\_Baseline\_2026-11-30T11-57-09 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_mnykAtsiri\_PWM70\_Baseline\_2026-11-30T11-51-56 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_mnykAtsiri\_PWM80\_Baseline\_2026-11-30T11-42-40 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_mnykAtsiri\_PWM90\_Baseline\_2026-11-30T11-37-03 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_mnykAtsiri\_PWM100\_Baseline\_2026-11-30T06-54-23 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_mnykAtsiri\_PWM10\_Baseline\_2026-11-30T06-37-42 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_mnykAtsiri\_PWM20\_Baseline\_2026-11-30T09-16-50 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_mnykAtsiri\_PWM30\_Baseline\_2026-11-30T09-11-41 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_mnykAtsiri\_PWM40\_Baseline\_2026-11-30T09-06-32 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_mnykAtsiri\_PWM50\_Baseline\_2026-11-30T09-01-23 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_mnykAtsiri\_PWM60\_Baseline\_2026-11-30T08-56-12 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_mnykAtsiri\_PWM70\_Baseline\_2026-11-30T08-50-57 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_mnykAtsiri\_PWM80\_Baseline\_2026-11-30T08-45-32 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_mnykAtsiri\_PWM90\_Baseline\_2026-11-30T06-49-00 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_mnykAtsiri\_PWM100\_Baseline\_2026-12-01T03-25-31 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_mnykAtsiri\_PWM10\_Baseline\_2026-12-01T07-45-29 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_mnykAtsiri\_PWM20\_Baseline\_2026-12-01T07-20-33 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_mnykAtsiri\_PWM30\_Baseline\_2026-12-01T07-15-23 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_mnykAtsiri\_PWM40\_Baseline\_2026-12-01T07-10-14 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_mnykAtsiri\_PWM50\_Baseline\_2026-12-01T06-47-25 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_mnykAtsiri\_PWM60\_Baseline\_2026-12-01T04-25-13 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_mnykAtsiri\_PWM70\_Baseline\_2026-12-01T04-19-57 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_mnykAtsiri\_PWM80\_Baseline\_2026-12-01T04-07-28 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_mnykAtsiri\_PWM90\_Baseline\_2026-12-01T03-51-19 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_mnykAtsiri\_PWM100\_Baseline\_2026-12-01T08-02-31 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_mnykAtsiri\_PWM10\_Baseline\_2026-12-01T07-51-19 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_mnykAtsiri\_PWM20\_Normal\_2026-12-01T08-49-14 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_mnykAtsiri\_PWM30\_Normal\_2026-12-01T08-44-06 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_mnykAtsiri\_PWM40\_Normal\_2026-12-01T08-37-17 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_mnykAtsiri\_PWM50\_Normal\_2026-12-01T08-31-14 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_mnykAtsiri\_PWM60\_Normal\_2026-12-01T08-26-01 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_mnykAtsiri\_PWM70\_Normal\_2026-12-01T08-20-52 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_mnykAtsiri\_PWM80\_Normal\_2026-12-01T08-15-35 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_mnykAtsiri\_PWM90\_Baseline\_2026-12-01T08-10-20 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_mnykAtsiri\_PWM100\_Normal\_2026-12-01T09-28-07 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_mnykAtsiri\_PWM10\_Normal\_2026-12-01T09-01-31 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_mnykAtsiri\_PWM20\_Normal\_2026-12-01T09-07-38 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_mnykAtsiri\_PWM30\_Normal\_2026-12-01T09-17-38 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_mnykAtsiri\_PWM40\_Normal\_2026-12-01T09-22-47 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_mnykAtsiri\_PWM50\_Normal\_2026-12-01T09-33-18 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_mnykAtsiri\_PWM60\_Normal\_2026-12-01T09-38-31 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_mnykAtsiri\_PWM70\_Normal\_2026-12-01T09-43-38 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_mnykAtsiri\_PWM80\_Normal\_2026-12-01T09-48-46 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_mnykAtsiri\_PWM90\_Normal\_2026-12-01T09-53-53 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_mnykAtsiri\_PWM100\_Normal\_2026-12-01T10-59-15 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_mnykAtsiri\_PWM10\_Normal\_2026-12-01T10-13-12 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_mnykAtsiri\_PWM20\_Normal\_2026-12-01T10-18-36 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_mnykAtsiri\_PWM30\_Normal\_2026-12-01T10-23-46 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_mnykAtsiri\_PWM40\_Normal\_2026-12-01T10-28-58 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_mnykAtsiri\_PWM50\_Normal\_2026-12-01T10-38-39 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_mnykAtsiri\_PWM60\_Normal\_2026-12-01T10-43-47 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_mnykAtsiri\_PWM70\_Normal\_2026-12-01T10-49-00 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_mnykAtsiri\_PWM80\_Normal\_2026-12-01T10-54-08 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_mnykAtsiri\_PWM90\_Normal\_2026-12-01T11-04-24 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_mnykAtsiri\_PWM100\_Normal\_2026-12-01T12-29-52 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_mnykAtsiri\_PWM10\_Normal\_2026-12-01T11-25-50 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_mnykAtsiri\_PWM20\_Normal\_2026-12-01T11-31-46 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_mnykAtsiri\_PWM30\_Normal\_2026-12-01T11-39-41 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_mnykAtsiri\_PWM40\_Normal\_2026-12-01T12-35-37 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_mnykAtsiri\_PWM50\_Normal\_2026-12-01T12-41-10 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_mnykAtsiri\_PWM60\_Normal\_2026-12-01T12-46-52 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_mnykAtsiri\_PWM70\_Normal\_2026-12-01T12-52-37 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_mnykAtsiri\_PWM80\_Normal\_2026-12-01T12-58-34 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_mnykAtsiri\_PWM90\_Normal\_2026-12-01T13-06-08 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_mnykAtsiri\_PWM100\_Normal\_2026-12-01T13-11-20 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_mnykAtsiri\_PWM10\_Normal\_2026-12-01T20-32-05 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_mnykAtsiri\_PWM20\_Normal\_2026-12-01T19-30-58 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_mnykAtsiri\_PWM30\_Normal\_2026-12-01T19-25-01 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_mnykAtsiri\_PWM40\_Normal\_2026-12-01T19-37-10 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_mnykAtsiri\_PWM50\_Normal\_2026-12-01T18-31-24 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_mnykAtsiri\_PWM60\_Normal\_2026-12-01T18-26-05 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_mnykAtsiri\_PWM70\_Normal\_2026-12-01T18-18-59 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_mnykAtsiri\_PWM80\_Normal\_2026-12-01T18-13-51 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_mnykAtsiri\_PWM90\_Normal\_2026-12-01T18-07-48 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_grengBkas\_PWM100\_Normal\_2026-12-04T17-06-45 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_grengBkas\_PWM10\_Normal\_2026-12-04T15-10-20 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_grengBkas\_PWM20\_Normal\_2026-12-04T15-39-44 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_grengBkas\_PWM30\_Normal\_2026-12-04T16-27-39 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_grengBkas\_PWM40\_Normal\_2026-12-04T16-47-19 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_grengBkas\_PWM50\_Normal\_2026-12-05T13-18-45 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_grengBkas\_PWM60\_Normal\_2026-12-05T13-40-35 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_grengBkas\_PWM70\_Normal\_2026-12-05T13-53-56 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_grengBkas\_PWM80\_Normal\_2026-12-05T13-59-08 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_20c\_grengBkas\_PWM90\_Normal\_2026-12-04T17-11-53 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_grengBkas\_PWM100\_Normal\_2026-12-04T17-17-09 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_grengBkas\_PWM10\_Normal\_2026-12-05T16-09-36 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_grengBkas\_PWM20\_Normal\_2026-12-05T16-39-43 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_grengBkas\_PWM30\_Normal\_2026-12-05T17-36-18 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_grengBkas\_PWM40\_Normal\_2026-12-05T17-42-16 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_grengBkas\_PWM50\_Normal\_2026-12-05T15-00-20 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_grengBkas\_PWM60\_Normal\_2026-12-05T14-55-12 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_grengBkas\_PWM70\_Normal\_2026-12-05T17-31-04 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_grengBkas\_PWM80\_Normal\_2026-12-05T14-41-55 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_22c\_grengBkas\_PWM90\_Normal\_2026-12-05T14-21-12 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_GorengBeks\_PWM10\_Normal\_2026-12-02T06-00-31 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_grengBkas\_PWM100\_Normal\_2026-12-05T17-03-06 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_grengBkas\_PWM20\_Normal\_2026-12-05T12-31-55 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_grengBkas\_PWM30\_Normal\_2026-12-04T16-32-49 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_grengBkas\_PWM40\_Normal\_2026-12-04T16-52-31 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_grengBkas\_PWM50\_Normal\_2026-12-05T12-37-05 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_grengBkas\_PWM60\_Normal\_2026-12-05T15-05-49 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_grengBkas\_PWM70\_Normal\_2026-12-05T16-14-53 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_grengBkas\_PWM80\_Normal\_2026-12-05T16-20-14 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_24c\_grengBkas\_PWM90\_Normal\_2026-12-05T16-45-16 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_grengBkas\_PWM100\_Normal\_2026-12-04T14-04-51 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_grengBkas\_PWM10\_Normal\_2026-12-04T15-15-33 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_grengBkas\_PWM20\_Normal\_2026-12-04T15-44-58 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_grengBkas\_PWM30\_Normal\_2026-12-04T15-50-07 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_grengBkas\_PWM40\_Normal\_2026-12-04T15-59-10 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_grengBkas\_PWM50\_Normal\_2026-12-04T14-20-32 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_grengBkas\_PWM60\_Normal\_2026-12-04T14-15-26 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_grengBkas\_PWM70\_Normal\_2026-12-04T14-10-14 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_grengBkas\_PWM80\_Normal\_2026-12-04T13-59-26 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_26c\_grengBkas\_PWM90\_Normal\_2026-12-04T13-54-17 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_28c\_grengBkas\_PWM100\_Normal\_2026-12-04T13-30-49 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_28c\_grengBkas\_PWM10\_Normal\_2026-12-04T08-08-36 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_28c\_grengBkas\_PWM20\_Normal\_2026-12-04T09-59-02 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_28c\_grengBkas\_PWM30\_Normal\_2026-12-04T10-11-11 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_28c\_grengBkas\_PWM40\_Normal\_2026-12-04T10-16-22 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_28c\_grengBkas\_PWM50\_Normal\_2026-12-04T10-21-29 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_28c\_grengBkas\_PWM60\_Normal\_2026-12-04T13-07-59 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_28c\_grengBkas\_PWM70\_Normal\_2026-12-04T13-13-12 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_28c\_grengBkas\_PWM80\_Normal\_2026-12-04T13-18-20 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_28c\_grengBkas\_PWM90\_Normal\_2026-12-04T13-24-00 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_grengBkas\_PWM100\_Normal\_2026-12-03T13-34-15 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_grengBkas\_PWM10\_Normal\_2026-12-04T08-03-16 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_grengBkas\_PWM20\_Normal\_2026-12-04T07-58-03 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_grengBkas\_PWM30\_Normal\_2026-12-04T07-52-55 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_grengBkas\_PWM40\_Normal\_2026-12-04T07-46-12 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_grengBkas\_PWM50\_Normal\_2026-12-04T07-41-04 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_grengBkas\_PWM60\_Normal\_2026-12-04T07-35-50 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_grengBkas\_PWM70\_Normal\_2026-12-03T13-49-56 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_grengBkas\_PWM80\_Normal\_2026-12-03T13-44-34 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_30c\_grengBkas\_PWM90\_Normal\_2026-12-03T13-39-25 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_grengBkas\_PWM100\_Normal\_2026-12-03T13-28-55 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_grengBkas\_PWM10\_Normal\_2026-12-03T08-53-34 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_grengBkas\_PWM20\_Normal\_2026-12-03T08-58-44 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_grengBkas\_PWM30\_Normal\_2026-12-03T09-03-59 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_grengBkas\_PWM40\_Normal\_2026-12-03T09-09-52 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_grengBkas\_PWM50\_Normal\_2026-12-03T09-15-03 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_grengBkas\_PWM60\_Normal\_2026-12-03T09-20-38 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_grengBkas\_PWM70\_Normal\_2026-12-03T09-27-37 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_grengBkas\_PWM80\_Normal\_2026-12-03T09-32-49 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_32c\_grengBkas\_PWM90\_Normal\_2026-12-03T09-38-10 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_GorengBeks\_PWM100\_Normal\_2026-12-02T13-51-31 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_GorengBeks\_PWM80\_Normal\_2026-12-02T14-02-18 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_GorengBeks\_PWM90\_Normal\_2026-12-02T13-56-43 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_grengBkas\_PWM10\_Normal\_2026-12-03T08-33-26 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_grengBkas\_PWM20\_Normal\_2026-12-03T08-28-11 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_grengBkas\_PWM30\_Normal\_2026-12-03T08-23-00 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_grengBkas\_PWM40\_Normal\_2026-12-03T08-16-30 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_grengBkas\_PWM50\_Normal\_2026-12-03T08-11-11 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_grengBkas\_PWM60\_Normal\_2026-12-03T08-05-56 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_34c\_grengBkas\_PWM70\_Normal\_2026-12-03T08-00-44 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_GorengBeks\_PWM100\_Normal\_2026-12-02T13-45-24 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_GorengBeks\_PWM10\_Normal\_2026-12-02T12-51-43 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_GorengBeks\_PWM20\_Normal\_2026-12-02T12-59-05 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_GorengBeks\_PWM30\_Normal\_2026-12-02T13-04-24 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_GorengBeks\_PWM40\_Normal\_2026-12-02T13-09-36 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_GorengBeks\_PWM50\_Normal\_2026-12-02T13-14-47 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_GorengBeks\_PWM60\_Normal\_2026-12-02T13-19-56 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_GorengBeks\_PWM70\_Normal\_2026-12-02T13-25-09 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_GorengBeks\_PWM80\_Normal\_2026-12-02T13-30-22 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_36c\_GorengBeks\_PWM90\_Normal\_2026-12-02T13-40-13 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_GorengBeks\_PWM100\_Normal\_2026-12-02T08-27-34 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_GorengBeks\_PWM10\_Normal\_2026-12-02T12-46-26 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_GorengBeks\_PWM20\_Normal\_2026-12-02T10-21-39 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_GorengBeks\_PWM30\_Normal\_2026-12-02T10-16-03 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_GorengBeks\_PWM40\_Normal\_2026-12-02T10-10-39 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_GorengBeks\_PWM50\_Normal\_2026-12-02T10-05-13 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_GorengBeks\_PWM60\_Normal\_2026-12-02T09-59-28 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_GorengBeks\_PWM70\_Normal\_2026-12-02T09-54-16 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_GorengBeks\_PWM80\_Normal\_2026-12-02T08-57-29 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_38c\_GorengBeks\_PWM90\_Normal\_2026-12-02T08-51-02 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_GorengBeks\_PWM100\_Normal\_2026-12-02T07-39-11 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_GorengBeks\_PWM10\_Normal\_2026-12-02T06-11-06 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_GorengBeks\_PWM20\_Normal\_2026-12-02T06-16-19 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_GorengBeks\_PWM30\_Normal\_2026-12-02T06-26-23 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_GorengBeks\_PWM40\_Normal\_2026-12-02T06-32-58 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_GorengBeks\_PWM50\_Normal\_2026-12-02T06-50-11 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_GorengBeks\_PWM60\_Normal\_2026-12-02T06-55-23 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_GorengBeks\_PWM70\_Normal\_2026-12-02T07-17-18 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_GorengBeks\_PWM80\_Normal\_2026-12-02T07-22-30 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+DGA\_40c\_GorengBeks\_PWM90\_Normal\_2026-12-02T07-29-32 & TIDAK DIKENAL & 1 & 1/1 & 1/1 & 1/1 & 1/1 & 1/1 \\
+N & N & 2 & 2/2 & 0/2 & 1/2 & 0/2 & 0/2 \\
+T1 & T1 & 2 & 2/2 & 2/2 & 2/2 & 2/2 & 2/2 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Sel berisi jumlah keputusan benar per folder. Jumlah data \emph{unseen} minyak trafo masih kecil sehingga hasil ini bersifat indikatif; evaluasi utama tetap test terkunci, LOTO, dan LOPO.
+Keputusan akhir diambil per sesi pengukuran, yaitu rata-rata probabilitas seluruh siklus dalam satu sesi. Hasilnya disajikan pada Tabel~\ref{tab:unseen-sesi}.
+\begin{table}[H]
+\centering\scriptsize
+\caption{Keputusan per sesi data \emph{unseen} (keyakinan \%)}\label{tab:unseen-sesi}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrlllll}
+\toprule
+Sesi & Harapan & Siklus & SNN & RF & SVM & Ridge & Ensemble \\
+\midrule
+DGA\_D1\_D1\_2026-12-14T22-36-34 & D1 & 2 & D1 (89.8) & PERLU UKUR ULANG (53.5) & D1 (98.9) & D1 (100.0) & D1 (72.9) \\
+DGA\_20c\_mnykAtsiri\_PWM100\_Normal\_2026-12-01T16-20-28 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (91.9) & TIDAK DIKENAL (77.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.2) \\
+DGA\_20c\_mnykAtsiri\_PWM10\_Normal\_2026-12-01T16-42-07 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (78.8) & TIDAK DIKENAL (77.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (70.9) \\
+DGA\_20c\_mnykAtsiri\_PWM20\_Normal\_2026-12-01T16-47-20 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (92.3) & TIDAK DIKENAL (69.3) & TIDAK DIKENAL (70.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (48.9) \\
+DGA\_20c\_mnykAtsiri\_PWM30\_Normal\_2026-12-01T17-17-36 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (89.6) & TIDAK DIKENAL (48.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (47.9) \\
+DGA\_20c\_mnykAtsiri\_PWM40\_Normal\_2026-12-01T17-33-52 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.4) & TIDAK DIKENAL (77.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.2) \\
+DGA\_20c\_mnykAtsiri\_PWM50\_Normal\_2026-12-01T17-39-59 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (93.4) & TIDAK DIKENAL (67.7) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (44.9) \\
+DGA\_20c\_mnykAtsiri\_PWM60\_Normal\_2026-12-01T17-45-10 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.3) & TIDAK DIKENAL (65.0) & TIDAK DIKENAL (66.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (44.6) \\
+DGA\_20c\_mnykAtsiri\_PWM70\_Normal\_2026-12-01T17-51-09 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (63.6) & TIDAK DIKENAL (66.9) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (44.5) \\
+DGA\_20c\_mnykAtsiri\_PWM80\_Normal\_2026-12-01T17-56-43 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (49.3) & TIDAK DIKENAL (66.9) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (45.2) \\
+DGA\_20c\_mnykAtsiri\_PWM90\_Normal\_2026-12-01T18-02-08 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (49.3) & TIDAK DIKENAL (66.9) & TIDAK DIKENAL (67.0) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (44.8) \\
+DGA\_22c\_mnykAtsiri\_PWM100\_Normal\_2026-12-01T14-16-40 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (91.9) & TIDAK DIKENAL (75.2) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.2) \\
+DGA\_22c\_mnykAtsiri\_PWM10\_Normal\_2026-12-01T17-12-01 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (69.3) & TIDAK DIKENAL (57.9) & TIDAK DIKENAL (74.0) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (59.7) \\
+DGA\_22c\_mnykAtsiri\_PWM20\_Normal\_2026-12-01T17-06-49 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (59.2) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (72.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (52.3) \\
+DGA\_22c\_mnykAtsiri\_PWM30\_Normal\_2026-12-01T17-01-24 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (75.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (51.9) \\
+DGA\_22c\_mnykAtsiri\_PWM40\_Normal\_2026-12-01T16-52-50 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (83.6) & TIDAK DIKENAL (64.9) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (45.3) \\
+DGA\_22c\_mnykAtsiri\_PWM50\_Normal\_2026-12-01T16-31-11 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (66.4) & TIDAK DIKENAL (67.8) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (41.6) \\
+DGA\_22c\_mnykAtsiri\_PWM60\_Normal\_2026-12-01T16-25-52 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (73.0) & TIDAK DIKENAL (67.4) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (57.9) \\
+DGA\_22c\_mnykAtsiri\_PWM70\_Normal\_2026-12-01T15-16-00 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (71.7) & TIDAK DIKENAL (77.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.2) \\
+DGA\_22c\_mnykAtsiri\_PWM80\_Normal\_2026-12-01T15-01-35 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (91.9) & TIDAK DIKENAL (77.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.9) \\
+DGA\_22c\_mnykAtsiri\_PWM90\_Normal\_2026-12-01T14-30-18 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (51.7) & TIDAK DIKENAL (73.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.2) \\
+DGA\_24c\_mnykAtsiri\_PWM100\_Baseline\_2026-11-30T11-31-50 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.5) & TIDAK DIKENAL (69.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (48.6) \\
+DGA\_24c\_mnykAtsiri\_PWM10\_Baseline\_2026-11-30T12-38-44 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.4) & TIDAK DIKENAL (49.2) & TIDAK DIKENAL (77.8) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (60.3) \\
+DGA\_24c\_mnykAtsiri\_PWM20\_Baseline\_2026-11-30T12-33-35 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (45.2) & TIDAK DIKENAL (54.0) & TIDAK DIKENAL (68.1) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (66.6) \\
+DGA\_24c\_mnykAtsiri\_PWM30\_Baseline\_2026-11-30T12-28-22 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (60.9) & TIDAK DIKENAL (67.5) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (56.7) \\
+DGA\_24c\_mnykAtsiri\_PWM40\_Baseline\_2026-11-30T12-23-01 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (61.2) & TIDAK DIKENAL (67.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (56.6) \\
+DGA\_24c\_mnykAtsiri\_PWM50\_Baseline\_2026-11-30T12-17-25 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (63.6) & TIDAK DIKENAL (70.9) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (44.9) \\
+DGA\_24c\_mnykAtsiri\_PWM60\_Baseline\_2026-11-30T11-57-09 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (54.0) & TIDAK DIKENAL (67.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (44.3) \\
+DGA\_24c\_mnykAtsiri\_PWM70\_Baseline\_2026-11-30T11-51-56 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (63.5) & TIDAK DIKENAL (54.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (45.4) \\
+DGA\_24c\_mnykAtsiri\_PWM80\_Baseline\_2026-11-30T11-42-40 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (62.5) & TIDAK DIKENAL (46.0) & TIDAK DIKENAL (67.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (47.0) \\
+DGA\_24c\_mnykAtsiri\_PWM90\_Baseline\_2026-11-30T11-37-03 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (63.6) & TIDAK DIKENAL (50.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (46.8) \\
+DGA\_26c\_mnykAtsiri\_PWM100\_Baseline\_2026-11-30T06-54-23 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (73.4) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (72.6) \\
+DGA\_26c\_mnykAtsiri\_PWM10\_Baseline\_2026-11-30T06-37-42 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (91.9) & TIDAK DIKENAL (77.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.2) \\
+DGA\_26c\_mnykAtsiri\_PWM20\_Baseline\_2026-11-30T09-16-50 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (48.3) & TIDAK DIKENAL (67.8) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (59.5) \\
+DGA\_26c\_mnykAtsiri\_PWM30\_Baseline\_2026-11-30T09-11-41 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (50.3) & TIDAK DIKENAL (67.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (45.7) \\
+DGA\_26c\_mnykAtsiri\_PWM40\_Baseline\_2026-11-30T09-06-32 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (52.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (41.3) \\
+DGA\_26c\_mnykAtsiri\_PWM50\_Baseline\_2026-11-30T09-01-23 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (57.2) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (46.8) \\
+DGA\_26c\_mnykAtsiri\_PWM60\_Baseline\_2026-11-30T08-56-12 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (65.3) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (56.9) \\
+DGA\_26c\_mnykAtsiri\_PWM70\_Baseline\_2026-11-30T08-50-57 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (71.9) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (68.6) \\
+DGA\_26c\_mnykAtsiri\_PWM80\_Baseline\_2026-11-30T08-45-32 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (75.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (72.6) \\
+DGA\_26c\_mnykAtsiri\_PWM90\_Baseline\_2026-11-30T06-49-00 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.5) & TIDAK DIKENAL (77.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.2) \\
+DGA\_30c\_mnykAtsiri\_PWM100\_Baseline\_2026-12-01T03-25-31 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (91.9) & TIDAK DIKENAL (85.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (75.6) \\
+DGA\_30c\_mnykAtsiri\_PWM10\_Baseline\_2026-12-01T07-45-29 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (78.8) & TIDAK DIKENAL (79.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (71.9) \\
+DGA\_30c\_mnykAtsiri\_PWM20\_Baseline\_2026-12-01T07-20-33 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (76.3) & TIDAK DIKENAL (67.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (70.3) \\
+DGA\_30c\_mnykAtsiri\_PWM30\_Baseline\_2026-12-01T07-15-23 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (50.6) & TIDAK DIKENAL (77.7) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (57.6) \\
+DGA\_30c\_mnykAtsiri\_PWM40\_Baseline\_2026-12-01T07-10-14 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (79.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (72.6) \\
+DGA\_30c\_mnykAtsiri\_PWM50\_Baseline\_2026-12-01T06-47-25 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (79.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.2) \\
+DGA\_30c\_mnykAtsiri\_PWM60\_Baseline\_2026-12-01T04-25-13 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (81.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (73.5) \\
+DGA\_30c\_mnykAtsiri\_PWM70\_Baseline\_2026-12-01T04-19-57 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (69.8) & TIDAK DIKENAL (77.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.2) \\
+DGA\_30c\_mnykAtsiri\_PWM80\_Baseline\_2026-12-01T04-07-28 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (74.7) & TIDAK DIKENAL (85.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.6) \\
+DGA\_30c\_mnykAtsiri\_PWM90\_Baseline\_2026-12-01T03-51-19 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (91.9) & TIDAK DIKENAL (87.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (75.6) \\
+DGA\_32c\_mnykAtsiri\_PWM100\_Baseline\_2026-12-01T08-02-31 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (63.6) & TIDAK DIKENAL (77.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (48.8) \\
+DGA\_32c\_mnykAtsiri\_PWM10\_Baseline\_2026-12-01T07-51-19 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (73.7) & TIDAK DIKENAL (67.5) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (62.9) \\
+DGA\_32c\_mnykAtsiri\_PWM20\_Normal\_2026-12-01T08-49-14 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (46.9) & TIDAK DIKENAL (81.6) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (76.2) \\
+DGA\_32c\_mnykAtsiri\_PWM30\_Normal\_2026-12-01T08-44-06 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (79.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (75.1) \\
+DGA\_32c\_mnykAtsiri\_PWM40\_Normal\_2026-12-01T08-37-17 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (79.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (75.7) \\
+DGA\_32c\_mnykAtsiri\_PWM50\_Normal\_2026-12-01T08-31-14 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.5) & TIDAK DIKENAL (79.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (76.9) \\
+DGA\_32c\_mnykAtsiri\_PWM60\_Normal\_2026-12-01T08-26-01 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.5) & TIDAK DIKENAL (79.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (76.9) \\
+DGA\_32c\_mnykAtsiri\_PWM70\_Normal\_2026-12-01T08-20-52 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.5) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (76.9) \\
+DGA\_32c\_mnykAtsiri\_PWM80\_Normal\_2026-12-01T08-15-35 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.5) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (76.9) \\
+DGA\_32c\_mnykAtsiri\_PWM90\_Baseline\_2026-12-01T08-10-20 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (66.4) & TIDAK DIKENAL (83.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.6) \\
+DGA\_34c\_mnykAtsiri\_PWM100\_Normal\_2026-12-01T09-28-07 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (42.9) \\
+DGA\_34c\_mnykAtsiri\_PWM10\_Normal\_2026-12-01T09-01-31 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (71.7) & TIDAK DIKENAL (67.7) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (61.0) \\
+DGA\_34c\_mnykAtsiri\_PWM20\_Normal\_2026-12-01T09-07-38 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (69.6) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (49.5) \\
+DGA\_34c\_mnykAtsiri\_PWM30\_Normal\_2026-12-01T09-17-38 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (42.6) \\
+DGA\_34c\_mnykAtsiri\_PWM40\_Normal\_2026-12-01T09-22-47 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (42.3) \\
+DGA\_34c\_mnykAtsiri\_PWM50\_Normal\_2026-12-01T09-33-18 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.5) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (77.2) \\
+DGA\_34c\_mnykAtsiri\_PWM60\_Normal\_2026-12-01T09-38-31 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (76.2) \\
+DGA\_34c\_mnykAtsiri\_PWM70\_Normal\_2026-12-01T09-43-38 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.0) \\
+DGA\_34c\_mnykAtsiri\_PWM80\_Normal\_2026-12-01T09-48-46 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (64.3) \\
+DGA\_34c\_mnykAtsiri\_PWM90\_Normal\_2026-12-01T09-53-53 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (72.0) \\
+DGA\_36c\_mnykAtsiri\_PWM100\_Normal\_2026-12-01T10-59-15 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (43.2) \\
+DGA\_36c\_mnykAtsiri\_PWM10\_Normal\_2026-12-01T10-13-12 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (90.3) & TIDAK DIKENAL (91.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (76.6) \\
+DGA\_36c\_mnykAtsiri\_PWM20\_Normal\_2026-12-01T10-18-36 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (69.3) & TIDAK DIKENAL (84.2) & TIDAK DIKENAL (67.4) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (73.8) \\
+DGA\_36c\_mnykAtsiri\_PWM30\_Normal\_2026-12-01T10-23-46 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (42.7) \\
+DGA\_36c\_mnykAtsiri\_PWM40\_Normal\_2026-12-01T10-28-58 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (62.5) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (42.6) \\
+DGA\_36c\_mnykAtsiri\_PWM50\_Normal\_2026-12-01T10-38-39 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (90.3) & TIDAK DIKENAL (87.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (75.2) \\
+DGA\_36c\_mnykAtsiri\_PWM60\_Normal\_2026-12-01T10-43-47 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (47.7) & TIDAK DIKENAL (81.3) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.8) \\
+DGA\_36c\_mnykAtsiri\_PWM70\_Normal\_2026-12-01T10-49-00 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (44.1) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (53.1) \\
+DGA\_36c\_mnykAtsiri\_PWM80\_Normal\_2026-12-01T10-54-08 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (43.4) \\
+DGA\_36c\_mnykAtsiri\_PWM90\_Normal\_2026-12-01T11-04-24 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (73.5) \\
+DGA\_38c\_mnykAtsiri\_PWM100\_Normal\_2026-12-01T12-29-52 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (47.7) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (42.9) \\
+DGA\_38c\_mnykAtsiri\_PWM10\_Normal\_2026-12-01T11-25-50 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (78.8) & TIDAK DIKENAL (93.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (75.2) \\
+DGA\_38c\_mnykAtsiri\_PWM20\_Normal\_2026-12-01T11-31-46 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (70.9) & TIDAK DIKENAL (81.3) & TIDAK DIKENAL (67.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (52.6) \\
+DGA\_38c\_mnykAtsiri\_PWM30\_Normal\_2026-12-01T11-39-41 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (51.7) & TIDAK DIKENAL (76.0) & TIDAK DIKENAL (74.0) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (66.6) \\
+DGA\_38c\_mnykAtsiri\_PW40\_Normal\_2026-12-01T12-35-37 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (57.9) & TIDAK DIKENAL (78.9) & TIDAK DIKENAL (67.4) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.7) \\
+DGA\_38c\_mnykAtsiri\_PWM50\_Normal\_2026-12-01T12-41-10 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (47.7) & TIDAK DIKENAL (80.9) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (43.1) \\
+DGA\_38c\_mnykAtsiri\_PWM60\_Normal\_2026-12-01T12-46-52 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (47.7) & TIDAK DIKENAL (80.9) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (43.2) \\
+DGA\_38c\_mnykAtsiri\_PWM70\_Normal\_2026-12-01T12-52-37 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (47.7) & TIDAK DIKENAL (80.9) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (43.2) \\
+DGA\_38c\_mnykAtsiri\_PWM80\_Normal\_2026-12-01T12-58-34 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (80.9) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (43.3) \\
+DGA\_38c\_mnykAtsiri\_PWM90\_Normal\_2026-12-01T13-06-08 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (79.4) & TIDAK DIKENAL (87.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (75.2) \\
+DGA\_40c\_mnykAtsiri\_PWM100\_Normal\_2026-12-01T13-11-20 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (83.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (41.9) \\
+DGA\_40c\_mnykAtsiri\_PWM10\_Normal\_2026-12-01T20-32-05 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (74.7) & TIDAK DIKENAL (60.4) & TIDAK DIKENAL (73.5) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (55.6) \\
+DGA\_40c\_mnykAtsiri\_PWM20\_Normal\_2026-12-01T19-30-58 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (93.2) & TIDAK DIKENAL (54.0) & TIDAK DIKENAL (67.5) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (50.6) \\
+DGA\_40c\_mnykAtsiri\_PWM30\_Normal\_2026-12-01T19-25-01 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (78.8) & TIDAK DIKENAL (81.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (72.9) \\
+DGA\_40c\_mnykAtsiri\_PWM40\_Normal\_2026-12-01T19-37-10 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (54.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (49.3) \\
+DGA\_40c\_mnykAtsiri\_PWM50\_Normal\_2026-12-01T18-31-24 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (83.9) & TIDAK DIKENAL (56.0) & TIDAK DIKENAL (66.4) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (50.3) \\
+DGA\_40c\_mnykAtsiri\_PWM60\_Normal\_2026-12-01T18-26-05 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (83.9) & TIDAK DIKENAL (56.0) & TIDAK DIKENAL (67.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (49.6) \\
+DGA\_40c\_mnykAtsiri\_PWM70\_Normal\_2026-12-01T18-18-59 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (71.0) & TIDAK DIKENAL (58.3) & TIDAK DIKENAL (66.6) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (48.2) \\
+DGA\_40c\_mnykAtsiri\_PWM80\_Normal\_2026-12-01T18-13-51 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (59.2) & TIDAK DIKENAL (69.0) & TIDAK DIKENAL (71.1) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (54.8) \\
+DGA\_40c\_mnykAtsiri\_PWM90\_Normal\_2026-12-01T18-07-48 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (76.3) & TIDAK DIKENAL (62.9) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (44.9) \\
+DGA\_20c\_grengBkas\_PWM100\_Normal\_2026-12-04T17-06-45 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (75.9) & TIDAK DIKENAL (58.0) & TIDAK DIKENAL (66.4) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (48.4) \\
+DGA\_20c\_grengBkas\_PWM10\_Normal\_2026-12-04T15-10-20 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (44.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (50.3) \\
+DGA\_20c\_grengBkas\_PWM20\_Normal\_2026-12-04T15-39-44 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (74.6) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (64.7) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (65.3) \\
+DGA\_20c\_grengBkas\_PWM30\_Normal\_2026-12-04T16-27-39 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (80.2) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (66.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (59.7) \\
+DGA\_20c\_grengBkas\_PWM40\_Normal\_2026-12-04T16-47-19 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (52.3) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (70.6) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (44.7) \\
+DGA\_20c\_grengBkas\_PWM50\_Normal\_2026-12-05T13-18-45 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (51.7) & TIDAK DIKENAL (91.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (73.2) \\
+DGA\_20c\_grengBkas\_PWM60\_Normal\_2026-12-05T13-40-35 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (67.7) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (63.6) \\
+DGA\_20c\_grengBkas\_PWM70\_Normal\_2026-12-05T13-53-56 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (65.7) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (60.8) \\
+DGA\_20c\_grengBkas\_PWM80\_Normal\_2026-12-05T13-59-08 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (76.9) & TIDAK DIKENAL (44.4) & TIDAK DIKENAL (68.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (47.3) \\
+DGA\_20c\_grengBkas\_PWM90\_Normal\_2026-12-04T17-11-53 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (76.4) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (85.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (42.8) \\
+DGA\_22c\_grengBkas\_PWM100\_Normal\_2026-12-04T17-17-09 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (93.2) & TIDAK DIKENAL (59.0) & TIDAK DIKENAL (93.4) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (49.1) \\
+DGA\_22c\_grengBkas\_PWM10\_Normal\_2026-12-05T16-09-36 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (51.3) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (56.3) \\
+DGA\_22c\_grengBkas\_PWM20\_Normal\_2026-12-05T16-39-43 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (69.0) & TIDAK DIKENAL (42.0) & TIDAK DIKENAL (72.0) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (36.2) \\
+DGA\_22c\_grengBkas\_PWM30\_Normal\_2026-12-05T17-36-18 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (51.8) & TIDAK DIKENAL (59.3) & TIDAK DIKENAL (77.1) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (47.7) \\
+DGA\_22c\_grengBkas\_PWM40\_Normal\_2026-12-05T17-42-16 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (50.9) & TIDAK DIKENAL (56.0) & TIDAK DIKENAL (73.5) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (45.9) \\
+DGA\_22c\_grengBkas\_PWM50\_Normal\_2026-12-05T15-00-20 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (49.5) & TIDAK DIKENAL (42.0) & TIDAK DIKENAL (71.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (37.6) \\
+DGA\_22c\_grengBkas\_PWM60\_Normal\_2026-12-05T14-55-12 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (51.3) & TIDAK DIKENAL (67.4) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (45.1) \\
+DGA\_22c\_grengBkas\_PWM70\_Normal\_2026-12-05T17-31-04 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (71.6) & TIDAK DIKENAL (57.7) & TIDAK DIKENAL (79.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (54.1) \\
+DGA\_22c\_grengBkas\_PWM80\_Normal\_2026-12-05T14-41-55 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (89.4) & TIDAK DIKENAL (53.3) & TIDAK DIKENAL (67.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (43.4) \\
+DGA\_22c\_grengBkas\_PWM90\_Normal\_2026-12-05T14-21-12 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (92.3) & TIDAK DIKENAL (57.3) & TIDAK DIKENAL (67.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (40.2) \\
+DGA\_24c\_GorengBeks\_PWM10\_Normal\_2026-12-02T06-00-31 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (91.9) & TIDAK DIKENAL (79.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.2) \\
+DGA\_24c\_grengBkas\_PWM100\_Normal\_2026-12-05T17-03-06 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (51.7) & TIDAK DIKENAL (51.7) & TIDAK DIKENAL (74.1) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (51.1) \\
+DGA\_24c\_grengBkas\_PWM20\_Normal\_2026-12-05T12-31-55 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (91.9) & TIDAK DIKENAL (89.7) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (76.6) \\
+DGA\_24c\_grengBkas\_PWM30\_Normal\_2026-12-04T16-32-49 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (83.7) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (45.5) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (69.1) \\
+DGA\_24c\_grengBkas\_PWM40\_Normal\_2026-12-04T16-52-31 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (80.2) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (47.1) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (42.1) \\
+DGA\_24c\_grengBkas\_PWM50\_Normal\_2026-12-05T12-37-05 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (67.0) & TIDAK DIKENAL (93.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (75.2) \\
+DGA\_24c\_grengBkas\_PWM60\_Normal\_2026-12-05T15-05-49 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (54.7) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (62.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (40.8) \\
+DGA\_24c\_grengBkas\_PWM70\_Normal\_2026-12-05T16-14-53 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (59.0) & TIDAK DIKENAL (71.4) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (40.6) \\
+DGA\_24c\_grengBkas\_PWM80\_Normal\_2026-12-05T16-20-14 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (54.7) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (65.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (43.4) \\
+DGA\_24c\_grengBkas\_PWM90\_Normal\_2026-12-05T16-45-16 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (71.0) & TIDAK DIKENAL (38.0) & TIDAK DIKENAL (53.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (44.6) \\
+DGA\_26c\_grengBkas\_PWM100\_Normal\_2026-12-04T14-04-51 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (65.0) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (61.4) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (61.3) \\
+DGA\_26c\_grengBkas\_PWM10\_Normal\_2026-12-04T15-15-33 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (68.2) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (55.6) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (68.6) \\
+DGA\_26c\_grengBkas\_PWM20\_Normal\_2026-12-04T15-44-58 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.3) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (48.6) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (65.9) \\
+DGA\_26c\_grengBkas\_PWM30\_Normal\_2026-12-04T15-50-07 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (75.0) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (81.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (63.4) \\
+DGA\_26c\_grengBkas\_PWM40\_Normal\_2026-12-04T15-59-10 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (63.6) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (58.1) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (47.9) \\
+DGA\_26c\_grengBkas\_PWM50\_Normal\_2026-12-04T14-20-32 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (91.5) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (93.4) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (65.3) \\
+DGA\_26c\_grengBkas\_PWM60\_Normal\_2026-12-04T14-15-26 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (91.5) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (91.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (64.9) \\
+DGA\_26c\_grengBkas\_PWM70\_Normal\_2026-12-04T14-10-14 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (87.4) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (84.7) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (64.1) \\
+DGA\_26c\_grengBkas\_PWM80\_Normal\_2026-12-04T13-59-26 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (51.9) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (54.4) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (61.4) \\
+DGA\_26c\_grengBkas\_PWM90\_Normal\_2026-12-04T13-54-17 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (87.4) & TIDAK DIKENAL (42.0) & TIDAK DIKENAL (66.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (41.0) \\
+DGA\_28c\_grengBkas\_PWM100\_Normal\_2026-12-04T13-30-49 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (65.0) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (55.6) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (56.2) \\
+DGA\_28c\_grengBkas\_PWM10\_Normal\_2026-12-04T08-08-36 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (81.5) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (67.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (66.0) \\
+DGA\_28c\_grengBkas\_PWM20\_Normal\_2026-12-04T09-59-02 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (74.6) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (68.6) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (40.3) \\
+DGA\_28c\_grengBkas\_PWM30\_Normal\_2026-12-04T10-11-11 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (64.0) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (68.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (59.9) \\
+DGA\_28c\_grengBkas\_PWM40\_Normal\_2026-12-04T10-16-22 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (63.6) & TIDAK DIKENAL (60.0) & TIDAK DIKENAL (44.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (59.2) \\
+DGA\_28c\_grengBkas\_PWM50\_Normal\_2026-12-04T10-21-29 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (91.5) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (57.7) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (65.3) \\
+DGA\_28c\_grengBkas\_PWM60\_Normal\_2026-12-04T13-07-59 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (74.6) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (68.1) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (46.6) \\
+DGA\_28c\_grengBkas\_PWM70\_Normal\_2026-12-04T13-13-12 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (64.0) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (61.5) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (52.0) \\
+DGA\_28c\_grengBkas\_PWM80\_Normal\_2026-12-04T13-18-20 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (65.0) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (48.5) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (61.5) \\
+DGA\_28c\_grengBkas\_PWM90\_Normal\_2026-12-04T13-24-00 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (81.5) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (57.8) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (64.1) \\
+DGA\_30c\_grengBkas\_PWM100\_Normal\_2026-12-03T13-34-15 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (53.2) & TIDAK DIKENAL (67.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (48.2) \\
+DGA\_30c\_grengBkas\_PWM10\_Normal\_2026-12-04T08-03-16 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (63.6) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (69.0) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (66.0) \\
+DGA\_30c\_grengBkas\_PWM20\_Normal\_2026-12-04T07-58-03 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.3) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (68.5) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (63.6) \\
+DGA\_30c\_grengBkas\_PWM30\_Normal\_2026-12-04T07-52-55 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (74.6) & TIDAK DIKENAL (57.0) & TIDAK DIKENAL (67.5) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (48.4) \\
+DGA\_30c\_grengBkas\_PWM40\_Normal\_2026-12-04T07-46-12 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (55.4) & TIDAK DIKENAL (51.0) & TIDAK DIKENAL (67.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (36.6) \\
+DGA\_30c\_grengBkas\_PWM50\_Normal\_2026-12-04T07-41-04 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.8) & TIDAK DIKENAL (69.7) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (61.1) \\
+DGA\_30c\_grengBkas\_PWM60\_Normal\_2026-12-04T07-35-50 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (91.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (73.2) \\
+DGA\_30c\_grengBkas\_PWM70\_Normal\_2026-12-03T13-49-56 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (75.7) & TIDAK DIKENAL (61.0) & TIDAK DIKENAL (64.0) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (41.5) \\
+DGA\_30c\_grengBkas\_PWM80\_Normal\_2026-12-03T13-44-34 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (89.6) & TIDAK DIKENAL (60.0) & TIDAK DIKENAL (69.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (48.2) \\
+DGA\_30c\_grengBkas\_PWM90\_Normal\_2026-12-03T13-39-25 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (36.4) & TIDAK DIKENAL (69.1) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (51.7) \\
+DGA\_32c\_grengBkas\_PWM100\_Normal\_2026-12-03T13-28-55 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (51.7) & TIDAK DIKENAL (79.0) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (70.6) \\
+DGA\_32c\_grengBkas\_PWM10\_Normal\_2026-12-03T08-53-34 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (87.4) & TIDAK DIKENAL (44.0) & TIDAK DIKENAL (69.8) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (43.4) \\
+DGA\_32c\_grengBkas\_PWM20\_Normal\_2026-12-03T08-58-44 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (64.0) & TIDAK DIKENAL (59.0) & TIDAK DIKENAL (67.1) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (43.6) \\
+DGA\_32c\_grengBkas\_PWM30\_Normal\_2026-12-03T09-03-59 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (51.9) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (63.5) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (42.3) \\
+DGA\_32c\_grengBkas\_PWM40\_Normal\_2026-12-03T09-09-52 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.3) & TIDAK DIKENAL (60.0) & TIDAK DIKENAL (56.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (42.8) \\
+DGA\_32c\_grengBkas\_PWM50\_Normal\_2026-12-03T09-15-03 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.3) & TIDAK DIKENAL (62.0) & TIDAK DIKENAL (50.1) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (48.6) \\
+DGA\_32c\_grengBkas\_PWM60\_Normal\_2026-12-03T09-20-38 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.3) & TIDAK DIKENAL (62.0) & TIDAK DIKENAL (48.1) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (46.2) \\
+DGA\_32c\_grengBkas\_PWM70\_Normal\_2026-12-03T09-27-37 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (47.3) & TIDAK DIKENAL (67.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (51.6) \\
+DGA\_32c\_grengBkas\_PWM80\_Normal\_2026-12-03T09-32-49 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (65.4) & TIDAK DIKENAL (55.0) & TIDAK DIKENAL (46.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (45.7) \\
+DGA\_32c\_grengBkas\_PWM90\_Normal\_2026-12-03T09-38-10 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (76.4) & TIDAK DIKENAL (58.0) & TIDAK DIKENAL (60.5) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (45.0) \\
+DGA\_34c\_GorengBeks\_PWM100\_Normal\_2026-12-02T13-51-31 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (47.7) & TIDAK DIKENAL (67.5) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (53.9) \\
+DGA\_34c\_GorengBeks\_PWM80\_Normal\_2026-12-02T14-02-18 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (42.0) & TIDAK DIKENAL (84.5) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (57.5) \\
+DGA\_34c\_GorengBeks\_PWM90\_Normal\_2026-12-02T13-56-43 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (52.0) & TIDAK DIKENAL (73.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (55.4) \\
+DGA\_34c\_grengBkas\_PWM10\_Normal\_2026-12-03T08-33-26 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (53.3) & TIDAK DIKENAL (63.0) & TIDAK DIKENAL (69.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (54.6) \\
+DGA\_34c\_grengBkas\_PWM20\_Normal\_2026-12-03T08-28-11 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (51.9) & TIDAK DIKENAL (45.1) & TIDAK DIKENAL (67.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (38.4) \\
+DGA\_34c\_grengBkas\_PWM30\_Normal\_2026-12-03T08-23-00 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (63.7) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (59.3) \\
+DGA\_34c\_grengBkas\_PWM40\_Normal\_2026-12-03T08-16-30 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (56.6) & TIDAK DIKENAL (63.7) & TIDAK DIKENAL (67.3) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (55.5) \\
+DGA\_34c\_grengBkas\_PWM50\_Normal\_2026-12-03T08-11-11 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (51.1) & TIDAK DIKENAL (83.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (69.4) \\
+DGA\_34c\_grengBkas\_PWM60\_Normal\_2026-12-03T08-05-56 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (74.7) & TIDAK DIKENAL (93.2) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (74.6) \\
+DGA\_34c\_grengBkas\_PWM70\_Normal\_2026-12-03T08-00-44 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (91.9) & TIDAK DIKENAL (94.5) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (77.2) \\
+DGA\_36c\_GorengBeks\_PWM100\_Normal\_2026-12-02T13-45-24 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (47.7) & TIDAK DIKENAL (50.6) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (55.2) \\
+DGA\_36c\_GorengBeks\_PWM10\_Normal\_2026-12-02T12-51-43 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (51.7) & TIDAK DIKENAL (59.2) & TIDAK DIKENAL (67.1) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (55.5) \\
+DGA\_36c\_GorengBeks\_PWM20\_Normal\_2026-12-02T12-59-05 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (47.7) & TIDAK DIKENAL (69.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (56.3) \\
+DGA\_36c\_GorengBeks\_PWM30\_Normal\_2026-12-02T13-04-24 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (45.3) & TIDAK DIKENAL (62.4) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (55.2) \\
+DGA\_36c\_GorengBeks\_PWM40\_Normal\_2026-12-02T13-09-36 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (43.3) & TIDAK DIKENAL (55.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (52.8) \\
+DGA\_36c\_GorengBeks\_PWM50\_Normal\_2026-12-02T13-14-47 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (41.3) & TIDAK DIKENAL (45.7) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (52.0) \\
+DGA\_36c\_GorengBeks\_PWM60\_Normal\_2026-12-02T13-19-56 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (93.4) & TIDAK DIKENAL (44.0) & TIDAK DIKENAL (55.7) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (50.1) \\
+DGA\_36c\_GorengBeks\_PWM70\_Normal\_2026-12-02T13-25-09 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (93.4) & TIDAK DIKENAL (56.0) & TIDAK DIKENAL (67.4) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (50.3) \\
+DGA\_36c\_GorengBeks\_PWM80\_Normal\_2026-12-02T13-30-22 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (93.4) & TIDAK DIKENAL (58.0) & TIDAK DIKENAL (76.6) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (49.6) \\
+DGA\_36c\_GorengBeks\_PWM90\_Normal\_2026-12-02T13-40-13 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (94.3) & TIDAK DIKENAL (55.7) & TIDAK DIKENAL (66.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (52.9) \\
+DGA\_38c\_GorengBeks\_PWM100\_Normal\_2026-12-02T08-27-34 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (93.4) & TIDAK DIKENAL (54.0) & TIDAK DIKENAL (64.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (49.9) \\
+DGA\_38c\_GorengBeks\_PWM10\_Normal\_2026-12-02T12-46-26 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (78.8) & TIDAK DIKENAL (80.6) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (73.2) \\
+DGA\_38c\_GorengBeks\_PWM20\_Normal\_2026-12-02T10-21-39 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (47.3) & TIDAK DIKENAL (49.7) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (52.9) \\
+DGA\_38c\_GorengBeks\_PWM30\_Normal\_2026-12-02T10-16-03 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (51.3) & TIDAK DIKENAL (50.6) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (54.8) \\
+DGA\_38c\_GorengBeks\_PWM40\_Normal\_2026-12-02T10-10-39 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (51.3) & TIDAK DIKENAL (59.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (54.9) \\
+DGA\_38c\_GorengBeks\_PWM50\_Normal\_2026-12-02T10-05-13 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (53.7) & TIDAK DIKENAL (69.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (55.9) \\
+DGA\_38c\_GorengBeks\_PWM60\_Normal\_2026-12-02T09-59-28 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (94.3) & TIDAK DIKENAL (65.7) & TIDAK DIKENAL (69.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (52.9) \\
+DGA\_38c\_GorengBeks\_PWM70\_Normal\_2026-12-02T09-54-16 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (51.7) & TIDAK DIKENAL (69.7) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (56.3) \\
+DGA\_38c\_GorengBeks\_PWM80\_Normal\_2026-12-02T08-57-29 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (92.3) & TIDAK DIKENAL (61.7) & TIDAK DIKENAL (69.1) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (52.2) \\
+DGA\_38c\_GorengBeks\_PWM90\_Normal\_2026-12-02T08-51-02 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (51.7) & TIDAK DIKENAL (77.3) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (67.2) \\
+DGA\_40c\_GorengBeks\_PWM100\_Normal\_2026-12-02T07-39-11 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (84.2) & TIDAK DIKENAL (55.3) & TIDAK DIKENAL (69.1) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (51.6) \\
+DGA\_40c\_GorengBeks\_PWM10\_Normal\_2026-12-02T06-11-06 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (87.9) & TIDAK DIKENAL (97.2) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (76.2) \\
+DGA\_40c\_GorengBeks\_PWM20\_Normal\_2026-12-02T06-16-19 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (47.7) & TIDAK DIKENAL (75.7) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (65.7) \\
+DGA\_40c\_GorengBeks\_PWM30\_Normal\_2026-12-02T06-26-23 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (85.4) & TIDAK DIKENAL (71.7) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (44.8) \\
+DGA\_40c\_GorengBeks\_PWM40\_Normal\_2026-12-02T06-32-58 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (89.4) & TIDAK DIKENAL (65.7) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (51.1) \\
+DGA\_40c\_GorengBeks\_PWM50\_Normal\_2026-12-02T06-50-11 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (94.3) & TIDAK DIKENAL (63.7) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (52.1) \\
+DGA\_40c\_GorengBeks\_PWM60\_Normal\_2026-12-02T06-55-23 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (59.3) & TIDAK DIKENAL (67.9) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (53.5) \\
+DGA\_40c\_GorengBeks\_PWM70\_Normal\_2026-12-02T07-17-18 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (62.3) & TIDAK DIKENAL (75.7) & TIDAK DIKENAL (67.2) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (67.0) \\
+DGA\_40c\_GorengBeks\_PWM80\_Normal\_2026-12-02T07-22-30 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (94.3) & TIDAK DIKENAL (61.7) & TIDAK DIKENAL (67.7) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (52.2) \\
+DGA\_40c\_GorengBeks\_PWM90\_Normal\_2026-12-02T07-29-32 & TIDAK DIKENAL & 1 & TIDAK DIKENAL (95.7) & TIDAK DIKENAL (55.3) & TIDAK DIKENAL (68.8) & TIDAK DIKENAL (100.0) & TIDAK DIKENAL (51.9) \\
+DGA\_N\_N\_2026-12-14T03-25-13 & N & 2 & N (82.1) & PERLU UKUR ULANG (63.0) & PERLU UKUR ULANG (61.8) & T1 (100.0) & PERLU UKUR ULANG (41.3) \\
+DGA\_T1\_T1\_2026-12-14T12-34-30 & T1 & 2 & T1 (94.3) & T1 (98.0) & T1 (77.0) & T1 (100.0) & T1 (79.1) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Angka dalam kurung adalah keyakinan model (\%) untuk sesi tersebut.
+Indikasi gas kunci diperoleh dengan memetakan probabilitas kelas keluaran SNN ke gas kunci tiap kode gangguan IEC 60599: H$_2$ dan C$_2$H$_2$ untuk D1, CH$_4$ dan C$_2$H$_4$ untuk T1, serta tanpa gas \emph{fault} untuk N. Hasilnya disajikan pada Tabel~\ref{tab:unseen-gas}.
+\begin{table}[H]
+\centering\scriptsize
+\caption{Indikasi gas kunci IEC 60599 data \emph{unseen} (keyakinan \%) -- SNN}\label{tab:unseen-gas}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrr}
+\toprule
+Sesi & Hasil & H2 & C2H2 & CH4 & C2H4 & tanpa gas fault \\
+\midrule
+DGA\_D1\_D1\_2026-12-14T22-36-34 & D1 & 89.8 & 89.8 & 8.7 & 8.7 & 1.5 \\
+DGA\_N\_N\_2026-12-14T03-25-13 & N & 9.0 & 9.0 & 8.9 & 8.9 & 82.1 \\
+DGA\_T1\_T1\_2026-12-14T12-34-30 & T1 & 4.0 & 4.0 & 94.3 & 94.3 & 1.6 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Nilai tersebut menyatakan keyakinan sistem bahwa pola respons sensor sesuai dengan kondisi yang ditandai meningkatnya gas kunci, bukan konsentrasi gas (ppm). Gas dalam satu kode gangguan bernilai sama karena dataset dilabeli per kode gangguan, bukan per gas.
+\end{document}

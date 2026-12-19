@@ -1,0 +1,133 @@
+model,kelas,sensor,gas_sasaran,kontribusi_%
+SNN,N,MQ-2,hidrokarbon,2.43
+SNN,N,MQ-3,uap organik,0.67
+SNN,N,MQ-4,CH4,-0.06
+SNN,N,MQ-5,hidrokarbon,-0.22
+SNN,N,MQ-7,CO,0.53
+SNN,N,MQ-8,H2,2.99
+SNN,N,MQ-135,uap organik,1.18
+SNN,N,TGS2600,H2,12.9
+SNN,N,TGS2610,hidrokarbon,4.54
+SNN,N,TGS813,CH4,1.0
+SNN,N,MQ-9,CO,2.5
+SNN,D1,MQ-2,hidrokarbon,11.36
+SNN,D1,MQ-3,uap organik,3.72
+SNN,D1,MQ-4,CH4,0.38
+SNN,D1,MQ-5,hidrokarbon,5.88
+SNN,D1,MQ-7,CO,1.27
+SNN,D1,MQ-8,H2,0.2
+SNN,D1,MQ-135,uap organik,1.07
+SNN,D1,TGS2600,H2,3.43
+SNN,D1,TGS2610,hidrokarbon,6.46
+SNN,D1,TGS813,CH4,4.19
+SNN,D1,MQ-9,CO,0.33
+SNN,T1,MQ-2,hidrokarbon,0.66
+SNN,T1,MQ-3,uap organik,0.79
+SNN,T1,MQ-4,CH4,1.49
+SNN,T1,MQ-5,hidrokarbon,5.12
+SNN,T1,MQ-7,CO,3.31
+SNN,T1,MQ-8,H2,0.91
+SNN,T1,MQ-135,uap organik,0.0
+SNN,T1,TGS2600,H2,4.12
+SNN,T1,TGS2610,hidrokarbon,6.04
+SNN,T1,TGS813,CH4,18.55
+SNN,T1,MQ-9,CO,1.85
+RF,N,MQ-2,hidrokarbon,-0.01
+RF,N,MQ-3,uap organik,5.3
+RF,N,MQ-4,CH4,-0.03
+RF,N,MQ-5,hidrokarbon,-0.01
+RF,N,MQ-7,CO,2.25
+RF,N,MQ-8,H2,15.6
+RF,N,MQ-135,uap organik,1.24
+RF,N,TGS2600,H2,56.13
+RF,N,TGS2610,hidrokarbon,10.77
+RF,N,TGS813,CH4,10.97
+RF,N,MQ-9,CO,6.31
+RF,D1,MQ-2,hidrokarbon,1.62
+RF,D1,MQ-3,uap organik,1.0
+RF,D1,MQ-4,CH4,0.19
+RF,D1,MQ-5,hidrokarbon,2.79
+RF,D1,MQ-7,CO,0.05
+RF,D1,MQ-8,H2,0.39
+RF,D1,MQ-135,uap organik,0.02
+RF,D1,TGS2600,H2,0.63
+RF,D1,TGS2610,hidrokarbon,1.13
+RF,D1,TGS813,CH4,0.13
+RF,D1,MQ-9,CO,-0.04
+RF,T1,MQ-2,hidrokarbon,0.19
+RF,T1,MQ-3,uap organik,1.99
+RF,T1,MQ-4,CH4,2.84
+RF,T1,MQ-5,hidrokarbon,2.2
+RF,T1,MQ-7,CO,24.03
+RF,T1,MQ-8,H2,6.13
+RF,T1,MQ-135,uap organik,4.78
+RF,T1,TGS2600,H2,12.73
+RF,T1,TGS2610,hidrokarbon,2.16
+RF,T1,TGS813,CH4,12.45
+RF,T1,MQ-9,CO,24.75
+SVM,N,MQ-2,hidrokarbon,0.1
+SVM,N,MQ-3,uap organik,1.36
+SVM,N,MQ-4,CH4,0.03
+SVM,N,MQ-5,hidrokarbon,0.02
+SVM,N,MQ-7,CO,0.69
+SVM,N,MQ-8,H2,0.47
+SVM,N,MQ-135,uap organik,0.09
+SVM,N,TGS2600,H2,22.67
+SVM,N,TGS2610,hidrokarbon,14.44
+SVM,N,TGS813,CH4,0.88
+SVM,N,MQ-9,CO,1.23
+SVM,D1,MQ-2,hidrokarbon,4.39
+SVM,D1,MQ-3,uap organik,1.43
+SVM,D1,MQ-4,CH4,0.86
+SVM,D1,MQ-5,hidrokarbon,5.87
+SVM,D1,MQ-7,CO,0.17
+SVM,D1,MQ-8,H2,0.27
+SVM,D1,MQ-135,uap organik,0.78
+SVM,D1,TGS2600,H2,1.03
+SVM,D1,TGS2610,hidrokarbon,8.63
+SVM,D1,TGS813,CH4,6.98
+SVM,D1,MQ-9,CO,-0.2
+SVM,T1,MQ-2,hidrokarbon,-0.14
+SVM,T1,MQ-3,uap organik,0.59
+SVM,T1,MQ-4,CH4,0.25
+SVM,T1,MQ-5,hidrokarbon,4.03
+SVM,T1,MQ-7,CO,2.61
+SVM,T1,MQ-8,H2,0.51
+SVM,T1,MQ-135,uap organik,0.67
+SVM,T1,TGS2600,H2,5.74
+SVM,T1,TGS2610,hidrokarbon,8.26
+SVM,T1,TGS813,CH4,29.76
+SVM,T1,MQ-9,CO,2.15
+Ensemble,N,MQ-2,hidrokarbon,2.29
+Ensemble,N,MQ-3,uap organik,3.09
+Ensemble,N,MQ-4,CH4,0.44
+Ensemble,N,MQ-5,hidrokarbon,1.4
+Ensemble,N,MQ-7,CO,2.01
+Ensemble,N,MQ-8,H2,6.26
+Ensemble,N,MQ-135,uap organik,2.68
+Ensemble,N,TGS2600,H2,21.36
+Ensemble,N,TGS2610,hidrokarbon,12.14
+Ensemble,N,TGS813,CH4,6.86
+Ensemble,N,MQ-9,CO,3.77
+Ensemble,D1,MQ-2,hidrokarbon,6.29
+Ensemble,D1,MQ-3,uap organik,6.62
+Ensemble,D1,MQ-4,CH4,0.54
+Ensemble,D1,MQ-5,hidrokarbon,6.27
+Ensemble,D1,MQ-7,CO,0.97
+Ensemble,D1,MQ-8,H2,0.54
+Ensemble,D1,MQ-135,uap organik,0.99
+Ensemble,D1,TGS2600,H2,1.8
+Ensemble,D1,TGS2610,hidrokarbon,5.83
+Ensemble,D1,TGS813,CH4,7.86
+Ensemble,D1,MQ-9,CO,0.45
+Ensemble,T1,MQ-2,hidrokarbon,0.98
+Ensemble,T1,MQ-3,uap organik,3.45
+Ensemble,T1,MQ-4,CH4,1.21
+Ensemble,T1,MQ-5,hidrokarbon,4.25
+Ensemble,T1,MQ-7,CO,5.39
+Ensemble,T1,MQ-8,H2,3.4
+Ensemble,T1,MQ-135,uap organik,1.92
+Ensemble,T1,TGS2600,H2,6.2
+Ensemble,T1,TGS2610,hidrokarbon,7.0
+Ensemble,T1,TGS813,CH4,23.16
+Ensemble,T1,MQ-9,CO,5.7

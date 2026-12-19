@@ -1,0 +1,13 @@
+model,kelas,gas_dominan,keyakinan_%,porsi,gas_kunci_IEC,IEC,rekaman_sesuai_%
+SNN,N,hidrokarbon,55.0,"hidrokarbon 55%, H2 24%, CO 9%, CH4 8%, uap organik 4%",tidak ada gas fault,Tidak sesuai,11.5
+SNN,D1,hidrokarbon,34.2,"hidrokarbon 34%, uap organik 10%, CH4 5%","H2, hidrokarbon",Sesuai,41.3
+SNN,T1,hidrokarbon,21.2,"hidrokarbon 21%, H2 3%, uap organik 2%, CH4 1%","CH4, hidrokarbon",Sesuai,22.1
+RF,N,hidrokarbon,41.6,"hidrokarbon 42%, H2 28%, CH4 22%, uap organik 6%, CO 2%",tidak ada gas fault,Tidak sesuai,0.0
+RF,D1,hidrokarbon,32.4,"hidrokarbon 32%, uap organik 12%, CH4 1%","H2, hidrokarbon",Sesuai,35.6
+RF,T1,hidrokarbon,20.2,"hidrokarbon 20%, H2 3%, uap organik 1%, CH4 1%","CH4, hidrokarbon",Sesuai,21.2
+SVM,N,hidrokarbon,59.1,"hidrokarbon 59%, H2 30%, CH4 6%, CO 2%, uap organik 2%",tidak ada gas fault,Tidak sesuai,1.0
+SVM,D1,hidrokarbon,34.3,"hidrokarbon 34%, uap organik 9%, CH4 6%","H2, hidrokarbon",Sesuai,38.5
+SVM,T1,hidrokarbon,11.0,"hidrokarbon 11%, H2 3%, uap organik 2%, CH4 1%","CH4, hidrokarbon",Sesuai,11.5
+Ensemble,N,hidrokarbon,43.3,"hidrokarbon 43%, H2 24%, CH4 22%, uap organik 7%, CO 3%",tidak ada gas fault,Tidak sesuai,0.0
+Ensemble,D1,hidrokarbon,23.3,"hidrokarbon 23%, uap organik 21%, CH4 5%","H2, hidrokarbon",Sesuai,22.1
+Ensemble,T1,hidrokarbon,13.0,"hidrokarbon 13%, H2 3%, CH4 2%, uap organik 1%","CH4, hidrokarbon",Sesuai,14.4

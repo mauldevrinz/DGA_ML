@@ -8,7 +8,7 @@ const VALID_CLASSES = new Set(['N', 'D1', 'T1']);
 const CLASS_INFO = {
   N: 'Normal (N): No fault gas; all dissolved gas concentrations are within normal limits.',
   D1: 'Low-Energy Discharge (D1): Dominated by H2 and C2H2.',
-  T1: 'Thermal Fault < 700 C (T1): Dominated by CH4 and C2H4 with very low C2H2.',
+  T1: 'Thermal Fault < 300 C (T1): Dominated by CH4 and C2H4 with very low C2H2.',
 };
 
 function sanitizePdfText(text) {

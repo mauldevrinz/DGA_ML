@@ -1,0 +1,6 @@
+sesi,kelas,sensor_cocok,sensor_valid,cocok_pct,jumlah_pendukung_vs_AIR,kanal_pembanding_valid,dukungan_sensor_pct,sensor_pendukung_vs_AIR
+DGA_T1_T1_2026-12-14T12-34-30,AIR,3,12,25.0,,0,,-
+DGA_T1_T1_2026-12-14T12-34-30,C2H2,6,12,50.0,3.0,12,25.0,"MQ-7 (R=+0.7%), TGS2600 (R=+0.7%), MQ-9 (R=+0.9%)"
+DGA_T1_T1_2026-12-14T12-34-30,C2H4,5,12,41.7,1.0,12,8.3,MQ-135 (R=+1.0%)
+DGA_T1_T1_2026-12-14T12-34-30,CH4,4,12,33.3,3.0,12,25.0,"MQ-6 (R=+0.1%), MQ-8 (R=+1.8%), TGS2600 (R=+0.7%)"
+DGA_T1_T1_2026-12-14T12-34-30,H2,3,12,25.0,0.0,12,0.0,-

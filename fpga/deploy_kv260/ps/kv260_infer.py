@@ -6,6 +6,7 @@ import os
 import struct
 import sys
 import time
+import subprocess
 from pathlib import Path
 
 import joblib
@@ -13,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 PS_DIR = Path(__file__).resolve().parent
-MODELS_DIR = PS_DIR.parent / "models"
+MODELS_DIR = PS_DIR.parent.parent / "hasil_training" / "fault"
 
 if str(PS_DIR) not in sys.path:
     sys.path.insert(0, str(PS_DIR))
@@ -35,11 +36,11 @@ except ImportError:
 import DGA_ML_GasFault_Training as T  # noqa: E402
 
 IEC_DESC = {
-    "N": "Normal: all gas concentrations are within normal limits",
-    "D1": "Low Energy Discharge: H2 and C2H2 are dominant",
-    "T1": "Thermal Fault < 700 C: CH4 and C2H4 increase, C2H2 is very low",
-    "UNKNOWN": "Pattern outside training data (novelty gate), e.g., non-transformer oil",
-    "RE-MEASURE": "Model confidence < 70%, re-measurement recommended",
+    "N": "Normal: Gas indication all gas concentrations are within normal limits",
+    "D1": "Low Energy Discharge: Gas indication H2 and C2H2 are dominant",
+    "T1": "Thermal Fault < 300 C: Gas indication CH4 and C2H4 increase, C2H2 is very low",
+    "UNKNOWN": "Gas indication pattern outside training data (novelty gate), e.g., non-transformer oil",
+    "RE-MEASURE": "Gas indication model confidence < 70%, re-measurement recommended",
 }
 
 GAS_KEY = {
@@ -51,7 +52,7 @@ GAS_KEY = {
 }
 GAS_NAMES = list(GAS_KEY.keys())
 
-AVAILABLE_MODELS = ("SNN", "RF", "SVM")
+AVAILABLE_MODELS = ("SNN", "RF", "SVM", "SNN_PS", "RF_PS", "SVM_PS")
 PL_ADDR_MAP = {
     "SNN": 0xA0000000,
     "RF": 0xA0010000,
@@ -127,15 +128,28 @@ def compute_sensor_patterns(feat_dict: dict, gas_ref: dict | None):
 
         # Independent pattern similarity score (0-100): 100 * exp(-mean(|R - median| / max(p90 - p10, 1e-6)))
         dists = []
+        use_weights = bool(gas_ref.get("use_weights", False))
+        weighted = gas_ref.get("weights", {}).get(gas) if use_weights else None
+        weighted_sum = 0.0
+        weight_total = 0.0
         for col in channels:
             r_val = feat_dict.get(col)
             gb = g_bounds.get(col)
             if r_val is None or np.isnan(r_val) or not gb:
                 continue
             scale = max(float(gb["p90"]) - float(gb["p10"]), 1e-6)
-            dists.append(abs(float(r_val) - float(gb["median"])) / scale)
-        sim_score = round(100.0 * float(np.exp(-np.mean(dists))), 1) if dists else None
+            distance = abs(float(r_val) - float(gb["median"])) / scale
+            dists.append(distance)
+            if weighted is not None and float(weighted.get(col, 0.0)) > 0:
+                w = float(weighted[col])
+                weighted_sum += w * distance
+                weight_total += w
+        if weighted is not None:
+            sim_score = round(100.0 * float(np.exp(-weighted_sum / weight_total)), 1) if weight_total > 0 else None
+        else:
+            sim_score = round(100.0 * float(np.exp(-np.mean(dists))), 1) if dists else None
 
+        no_weighted_channels = weighted is not None and weight_total <= 0
         count = len(support) if comparable > 0 else None
         summary[gas] = {
             "supported_count": count,
@@ -144,7 +158,7 @@ def compute_sensor_patterns(feat_dict: dict, gas_ref: dict | None):
             "supporting_sensors": support,
             "pattern_similarity_score": sim_score,
             "indication_confidence": None,  # Not calibrated: requires labeled oil/mixture dataset
-            "status": "ok" if comparable > 0 else "Insufficient reference data",
+            "status": "Insufficient reference data" if (comparable == 0 or no_weighted_channels) else "ok",
         }
 
     details = [
@@ -197,18 +211,78 @@ def _get_gate():
 
 def _get_bundle(model_name: str):
     name = (model_name or "RF").upper()
+    base_name = name[:-3] if name.endswith("_PS") else name
     if name not in AVAILABLE_MODELS:
         raise ValueError(f"Model '{model_name}' tidak tersedia. Pilih: {', '.join(AVAILABLE_MODELS)}")
-    if name not in _BUNDLE_CACHE:
-        model_path = MODELS_DIR / f"model_{name}.joblib"
+    if base_name not in _BUNDLE_CACHE:
+        model_path = MODELS_DIR / f"model_{base_name}.joblib"
         if not model_path.exists():
             raise FileNotFoundError(f"Model file tidak ditemukan: {model_path}")
-        _BUNDLE_CACHE[name] = joblib.load(model_path)
-    return name, _BUNDLE_CACHE[name]
+        try:
+            import io
+            import torch
+            if not torch.cuda.is_available():
+                _orig_load = torch.storage._load_from_bytes
+                torch.storage._load_from_bytes = lambda b: torch.load(io.BytesIO(b), map_location="cpu", weights_only=False)
+                try:
+                    _BUNDLE_CACHE[base_name] = joblib.load(model_path)
+                finally:
+                    torch.storage._load_from_bytes = _orig_load
+            else:
+                _BUNDLE_CACHE[base_name] = joblib.load(model_path)
+        except ImportError:
+            _BUNDLE_CACHE[base_name] = joblib.load(model_path)
+    return base_name, _BUNDLE_CACHE[base_name]
+
+
+def _infer_ps(F, model_name: str, gate, use_novelty_gate: bool = False):
+    """Run SNN / RF / SVM on KV260 PS (Linux CPU) using joblib models."""
+    _, bundle = _get_bundle(model_name)
+    Xm = F[bundle["features"]].values
+    model = bundle["model"]
+    active_gate = (bundle.get("gate") or gate) if use_novelty_gate else None
+    reject_conf = bundle.get("reject_conf", 0.60)
+    pred, conf, _dist, _status, final = T.decide(model, Xm, active_gate, F, reject_conf)
+    raw_pred = str(pred[0])
+    final_label = str(final[0]) if use_novelty_gate else (raw_pred if float(conf[0]) >= reject_conf else "RE-MEASURE")
+    if final_label == "TIDAK DIKENAL":
+        final_label = "UNKNOWN"
+    elif final_label == "PERLU UKUR ULANG":
+        final_label = "RE-MEASURE"
+    conf_pct = round(float(conf[0]) * 100.0, 2)
+    class_probs = {}
+    if hasattr(model, "predict_proba"):
+        probs = model.predict_proba(Xm)[0]
+        class_probs = {str(c): float(probs[k]) for k, c in enumerate(model.classes_)}
+    return raw_pred, final_label, conf_pct, class_probs
+
+
+RUST_INFER_BIN = Path(__file__).resolve().parent.parent / "rust_infer" / "target" / "release" / "rust_infer"
 
 
 def _infer_pl(feat_vec, model_name: str):
     """Run SNN / RF / SVM on KV260 PL via /dev/mem AXI-Lite."""
+    if False and RUST_INFER_BIN.exists():
+        payload = " ".join(str(float(v)) for v in feat_vec[:28])
+        proc = subprocess.run(
+            [str(RUST_INFER_BIN), model_name],
+            input=payload,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            parts = proc.stdout.strip().split()
+            if len(parts) == 4:
+                return int(parts[0]), [float(parts[1]), float(parts[2]), float(parts[3])]
+        elif proc.returncode == 3:
+            raise PermissionError(proc.stderr.strip() or "/dev/mem permission denied")
+        elif proc.returncode == 2:
+            raise RuntimeError(proc.stderr.strip() or "Overlay dga_kv260 belum aktif di PL.")
+        elif proc.returncode == 4:
+            raise TimeoutError(proc.stderr.strip() or f"PL IP {model_name} timeout")
+        raise RuntimeError(proc.stderr.strip() or f"rust_infer failed (code {proc.returncode})")
+
     if not os.path.exists("/sys/firmware/devicetree/base/axi/fault_snn_top@A0000000"):
         raise RuntimeError(
             "Overlay dga_kv260 belum aktif di PL. Jalankan: sudo ./fpga/load_deploy_kv260.sh"
@@ -270,47 +344,38 @@ def infer_recording(sensor_values, model_name: str = "SNN", use_novelty_gate: bo
         feat_vec = [feat_dict[c] for c in feat_cols]
 
         gate = _get_gate()
-        exec_target = "PL"
-        try:
-            cls_idx, raw_vals = _infer_pl(feat_vec, name)
-            probs_arr = np.asarray(raw_vals, dtype=float)
-            if name == "SNN" or probs_arr.sum() <= 0 or np.any(probs_arr < 0):
-                exps = np.exp(probs_arr - np.max(probs_arr))
-                probs_arr = exps / exps.sum()
-            else:
-                probs_arr = probs_arr / probs_arr.sum()
-            class_probs = {PL_CLASSES[k]: float(probs_arr[k]) for k in range(3)}
-            raw_pred = PL_CLASSES[cls_idx] if 0 <= cls_idx < 3 else max(class_probs, key=class_probs.get)
-            conf_val = float(np.max(probs_arr))
-            dist = gate.distance(F) if gate is not None else np.array([])
-            is_novel = bool(dist[0] > gate.threshold_) if (use_novelty_gate and gate is not None and len(dist)) else False
-            if is_novel:
-                final_label = "UNKNOWN"
-            elif conf_val < 0.60:
-                final_label = "RE-MEASURE"
-            else:
-                final_label = raw_pred
-            conf_pct = round(conf_val * 100.0, 2)
-        except PermissionError as perm_err:
-            if name == "SNN":
-                return {"ok": False, "error": f"Akses PL (/dev/mem) ditolak: {perm_err}. Jalankan serial_ws.py dengan sudo."}
-            exec_target = "PS (fallback)"
-            _, bundle = _get_bundle(name)
-            Xm = F[bundle["features"]].values
-            model = bundle["model"]
-            gate = bundle.get("gate") or gate
-            reject_conf = bundle.get("reject_conf", 0.60)
-            pred, conf, dist, _status, final = T.decide(model, Xm, gate, F, reject_conf)
-            raw_pred = str(pred[0])
-            if final_label == "TIDAK DIKENAL":
-                final_label = "UNKNOWN"
-            elif final_label == "PERLU UKUR ULANG":
-                final_label = "RE-MEASURE"
-            conf_pct = round(float(conf[0]) * 100.0, 2)
-            class_probs = {}
-            if hasattr(model, "predict_proba"):
-                probs = model.predict_proba(Xm)[0]
-                class_probs = {str(c): float(probs[k]) for k, c in enumerate(model.classes_)}
+        dist = np.array([])
+        if name.endswith("_PS"):
+            exec_target = "PS"
+            raw_pred, final_label, conf_pct, class_probs = _infer_ps(F, name, gate, use_novelty_gate)
+        else:
+            exec_target = "PL"
+            dist = np.array([])
+            try:
+                cls_idx, raw_vals = _infer_pl(feat_vec, name)
+                probs_arr = np.asarray(raw_vals, dtype=float)
+                if name == "SNN" or probs_arr.sum() <= 0 or np.any(probs_arr < 0):
+                    exps = np.exp(probs_arr - np.max(probs_arr))
+                    probs_arr = exps / exps.sum()
+                else:
+                    probs_arr = probs_arr / probs_arr.sum()
+                class_probs = {PL_CLASSES[k]: float(probs_arr[k]) for k in range(3)}
+                raw_pred = PL_CLASSES[cls_idx] if 0 <= cls_idx < 3 else max(class_probs, key=class_probs.get)
+                conf_val = float(np.max(probs_arr))
+                dist = gate.distance(F) if gate is not None else np.array([])
+                is_novel = bool(dist[0] > gate.threshold_) if (use_novelty_gate and gate is not None and len(dist)) else False
+                if is_novel:
+                    final_label = "UNKNOWN"
+                elif conf_val < 0.60:
+                    final_label = "RE-MEASURE"
+                else:
+                    final_label = raw_pred
+                conf_pct = round(conf_val * 100.0, 2)
+            except PermissionError as perm_err:
+                if name == "SNN":
+                    return {"ok": False, "error": f"Akses PL (/dev/mem) ditolak: {perm_err}. Jalankan serial_ws.py dengan sudo."}
+                exec_target = "PS (fallback)"
+                raw_pred, final_label, conf_pct, class_probs = _infer_ps(F, name, gate, use_novelty_gate)
 
         if final_label == "UNKNOWN":
             gas_confidences = {g: 0.0 for g in GAS_NAMES}

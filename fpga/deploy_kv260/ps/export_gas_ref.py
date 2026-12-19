@@ -4,6 +4,7 @@
 import argparse
 import json
 import sys
+import re
 from pathlib import Path
 
 import joblib
@@ -14,7 +15,50 @@ DEPLOY_DIR = PS_DIR.parent
 if str(PS_DIR) not in sys.path:
     sys.path.insert(0, str(PS_DIR))
 
+try:
+    import torch  # noqa: F401
+except ImportError:
+    import types
+    _torch_stub = types.ModuleType("torch")
+    _torch_stub.Tensor = type("Tensor", (), {})
+    _torch_stub.cuda = types.SimpleNamespace(is_available=lambda: False)
+    _torch_stub.manual_seed = lambda *a, **k: None
+    _torch_stub.autograd = types.SimpleNamespace(Function=object)
+    _torch_stub.nn = types.ModuleType("torch.nn")
+    _torch_stub.nn.Module = object
+    sys.modules["torch"] = _torch_stub
+    sys.modules["torch.nn"] = _torch_stub.nn
+
 import DGA_ML_GasFault_Training as T  # noqa: E402
+
+
+METHOD_VERSION = "sensor-gas-weighted-v1"
+
+
+def _session_key(value):
+    name = Path(str(value)).name
+    name = re.sub(r"_cycle_\d+.*$", "", name, flags=re.I)
+    return re.sub(r"\.(csv|xlsx?)$", "", name, flags=re.I)
+
+
+def _weights(train, channels, classes):
+    """Bounded discrimination x repeatability weights, normalized per gas."""
+    groups = train.assign(_session=train.file.map(_session_key)).groupby(["cls", "_session"])[channels].median()
+    result = {}
+    for gas in ("C2H2", "C2H4", "CH4", "H2"):
+        scores = {}
+        for channel in channels:
+            target = groups.xs(gas, level="cls")[channel].dropna() if gas in groups.index.get_level_values(0) else pd.Series(dtype=float)
+            others = groups.loc[groups.index.get_level_values("cls") != gas, channel].dropna()
+            if len(target) < 3 or len(others) < 3:
+                scores[channel] = 0.0
+                continue
+            spread = max(float(target.quantile(.9)-target.quantile(.1)), 1e-9)
+            sep = abs(float(target.median()-others.median())) / max(spread, float(others.quantile(.9)-others.quantile(.1)), 1e-9)
+            scores[channel] = min(sep, 3.0) * min(len(target)/10, 1.0)
+        total = sum(scores.values())
+        result[gas] = {c: (scores[c]/total if total else 0.0) for c in channels}
+    return result
 
 
 def export_gas_reference(cache_csv: Path, gas_bundle_path: Path | None, out_json: Path) -> Path:
@@ -28,6 +72,10 @@ def export_gas_reference(cache_csv: Path, gas_bundle_path: Path | None, out_json
     else:
         channels = [f"R{i}" for i in range(T.N_MOS) if f"R{i}" in df.columns]
 
+    sessions = df.file.map(_session_key)
+    train_sessions = sorted(sessions.unique())
+    df = df.copy(); df["_session"] = sessions
+    df = df.groupby(["cls", "_session"], as_index=False)[channels].median()
     bounds = df.groupby("cls")[channels].quantile([0.1, 0.5, 0.9])
     table = {}
     for cls in classes:
@@ -50,6 +98,11 @@ def export_gas_reference(cache_csv: Path, gas_bundle_path: Path | None, out_json
         "channels": channels,
         "sensors": {col: T.SENSOR[int(col[1:])] for col in channels},
         "bounds": table,
+        "weights": _weights(pd.read_csv(cache_csv).query("cls in @classes"), channels, classes),
+        "use_weights": False,
+        "feature_order": channels,
+        "method_version": METHOD_VERSION,
+        "training_session_count": len(train_sessions),
     }
     out_json.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return out_json

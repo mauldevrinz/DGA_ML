@@ -38,6 +38,9 @@ echo "====================================="
 if [ -f "persistence_rs/Cargo.toml" ]; then
     (cd persistence_rs && cargo build --release)
 fi
+if [ -f "fpga/deploy_kv260/rust_infer/Cargo.toml" ]; then
+    (cd fpga/deploy_kv260/rust_infer && cargo build --release)
+fi
 
 echo ""
 echo "====================================="
