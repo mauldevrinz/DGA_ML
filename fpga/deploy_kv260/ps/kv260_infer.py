@@ -40,6 +40,7 @@ IEC_DESC = {
     "D1": "Low Energy Discharge: Gas indication H2 and C2H2 are dominant",
     "T1": "Thermal Fault < 300 C: Gas indication CH4 and C2H4 increase, C2H2 is very low",
     "UNKNOWN": "Gas indication pattern outside training data (novelty gate), e.g., non-transformer oil",
+    "NO_OIL": "No Transformer Oil (Air): Sensor pattern matches clean air / baseline with no dissolved fault gas detected",
     "RE-MEASURE": "Gas indication model confidence < 70%, re-measurement recommended",
 }
 
@@ -414,7 +415,20 @@ def infer_recording(sensor_values, model_name: str = "SNN", use_novelty_gate: bo
             "feature_latency_ms": feature_ms,
             "sample_count": len(arr),
         }
-        gas_pattern_summary, sensor_pattern_details = compute_sensor_patterns(feat_dict, _get_gas_ref())
+        gas_ref = _get_gas_ref()
+        gas_pattern_summary, sensor_pattern_details = compute_sensor_patterns(feat_dict, gas_ref)
+        if final_label not in ("UNKNOWN", "RE-MEASURE") and gas_ref and "AIR" in gas_ref.get("bounds", {}):
+            air_bounds = gas_ref["bounds"]["AIR"]
+            channels = gas_ref.get("channels") or [f"R{i}" for i in range(T.N_MOS)]
+            air_dists = [
+                abs(float(feat_dict[col]) - float(air_bounds[col]["median"])) / max(float(air_bounds[col]["p90"]) - float(air_bounds[col]["p10"]), 1e-6)
+                for col in channels
+                if col in feat_dict and feat_dict[col] is not None and not np.isnan(feat_dict[col]) and col in air_bounds
+            ]
+            air_sim = 100.0 * float(np.exp(-np.mean(air_dists))) if air_dists else 0.0
+            max_gas_sim = max((s.get("pattern_similarity_score") or 0.0) for s in gas_pattern_summary.values())
+            if air_sim >= 70.0 and air_sim > max_gas_sim:
+                final_label = "NO_OIL"
         pattern_coverage = summarize_pattern_coverage(final_label, gas_pattern_summary)
         res["gas_pattern_summary"] = gas_pattern_summary
         res["sensor_pattern_details"] = sensor_pattern_details
@@ -422,6 +436,8 @@ def infer_recording(sensor_values, model_name: str = "SNN", use_novelty_gate: bo
         if gate is not None and len(dist):
             res["novelty_distance"] = round(float(dist[0]), 2)
             res["novelty_threshold"] = round(float(gate.threshold_), 2)
+        import resource
+        res["ram_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0, 2)
         return res
     except Exception as exc:
         return {"ok": False, "error": f"deploy_kv260 inference gagal: {exc}"}

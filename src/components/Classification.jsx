@@ -31,6 +31,7 @@ const FAULT_DISPLAY_NAMES = {
   T1: 'Thermal fault',
   D1: 'Low-energy discharge',
   UNKNOWN: 'Out-of-Distribution Sample',
+  NO_OIL: 'No Transformer Oil (Air)',
   'RE-MEASURE': 'Re-measure',
 };
 
@@ -534,6 +535,10 @@ const Classification = () => {
                         <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #e2e8f0', paddingTop: 4, marginTop: 2 }}>
                           <span>Total Latency:</span>
                           <strong style={{ color: '#0284c7' }}>{res.total_latency_ms ?? '—'} ms</strong>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                          <span>RAM Usage:</span>
+                          <strong style={{ color: '#0f172a' }}>{res.ram_mb != null ? `${res.ram_mb} MB` : '—'}</strong>
                         </div>
                       </div>
                     </div>

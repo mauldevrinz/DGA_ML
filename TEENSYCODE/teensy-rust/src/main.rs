@@ -1149,6 +1149,7 @@ fn main() -> ! {
     // ADS2: 8=tgs2600, 9=tgs2611, 10=tgs2610, 11=tgs822
     // ADS3: 12=tgs813, 13=mq9
     let mut mox_filters = [NdirEma::new(MOX_EMA_ALPHA); 14];
+    mox_filters[10] = NdirEma::new(0.02); // Extra low-pass EMA filter specifically for TGS2610 ripple
 
     // ===================================================
     // SYSTEM LED
