@@ -2,6 +2,7 @@
 """Live & CSV inference wrapper for fpga/deploy_kv260 models (RF, SVM)."""
 import json
 import mmap
+import math
 import os
 import struct
 import sys
@@ -236,13 +237,68 @@ def _get_bundle(model_name: str):
     return base_name, _BUNDLE_CACHE[base_name]
 
 
+_PS_META_CACHE = None
+
+
+def _get_ps_meta(model_name: str):
+    global _PS_META_CACHE
+    if _PS_META_CACHE is None:
+        meta_path = Path(__file__).resolve().parent.parent / "models" / "PS_rust" / "ps_meta.json"
+        if meta_path.exists():
+            import json as _json
+            _PS_META_CACHE = _json.loads(meta_path.read_text())
+        else:
+            _PS_META_CACHE = {}
+    return _PS_META_CACHE.get(model_name)
+
+
 def _infer_ps(F, model_name: str, gate, use_novelty_gate: bool = False):
-    """Run SNN / RF / SVM on KV260 PS (Linux CPU) using joblib models."""
+    """Run SNN / RF / SVM on KV260 PS (Linux CPU) via Rust binary or joblib fallback."""
+    if RUST_INFER_BIN.exists():
+        meta = _get_ps_meta(model_name)
+        if meta is not None:
+            Xm = F[meta["features"]].values
+            reject_conf = meta.get("reject_conf", 0.60)
+            classes = meta["classes"]
+            payload = " ".join(str(float(v)) for v in Xm[0])
+            proc = subprocess.run(
+                [str(RUST_INFER_BIN), model_name],
+                input=payload,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            if proc.returncode == 0:
+                parts = proc.stdout.strip().split()
+                if len(parts) == 4:
+                    cls_idx = int(parts[0])
+                    scores = [float(parts[1]), float(parts[2]), float(parts[3])]
+                    if model_name == "RF_PS":
+                        probs = scores
+                    else:
+                        if model_name == "SVM_PS":
+                            scores = [
+                                4.5 * (scores[0] + scores[1]),
+                                4.5 * (-scores[0] + scores[2]),
+                                4.5 * (-scores[1] - scores[2]),
+                            ]
+                        exps = [math.exp(s - max(scores)) for s in scores]
+                        s_sum = sum(exps) or 1.0
+                        probs = [e / s_sum for e in exps]
+                    raw_pred = classes[cls_idx] if 0 <= cls_idx < len(classes) else str(cls_idx)
+                    conf_val = float(max(probs))
+                    if use_novelty_gate and gate is not None and not bool(gate.known(F)[0]):
+                        final_label = "UNKNOWN"
+                    else:
+                        final_label = raw_pred if conf_val >= reject_conf else "RE-MEASURE"
+                    class_probs = {classes[k]: float(probs[k]) for k in range(min(len(classes), len(probs)))}
+                    return raw_pred, final_label, round(conf_val * 100.0, 2), class_probs, "RS"
+
     _, bundle = _get_bundle(model_name)
     Xm = F[bundle["features"]].values
+    reject_conf = bundle.get("reject_conf", 0.60)
     model = bundle["model"]
     active_gate = (bundle.get("gate") or gate) if use_novelty_gate else None
-    reject_conf = bundle.get("reject_conf", 0.60)
     pred, conf, _dist, _status, final = T.decide(model, Xm, active_gate, F, reject_conf)
     raw_pred = str(pred[0])
     final_label = str(final[0]) if use_novelty_gate else (raw_pred if float(conf[0]) >= reject_conf else "RE-MEASURE")
@@ -255,7 +311,7 @@ def _infer_ps(F, model_name: str, gate, use_novelty_gate: bool = False):
     if hasattr(model, "predict_proba"):
         probs = model.predict_proba(Xm)[0]
         class_probs = {str(c): float(probs[k]) for k, c in enumerate(model.classes_)}
-    return raw_pred, final_label, conf_pct, class_probs
+    return raw_pred, final_label, conf_pct, class_probs, "PY"
 
 
 RUST_INFER_BIN = Path(__file__).resolve().parent.parent / "rust_infer" / "target" / "release" / "rust_infer"
@@ -348,7 +404,7 @@ def infer_recording(sensor_values, model_name: str = "SNN", use_novelty_gate: bo
         dist = np.array([])
         if name.endswith("_PS"):
             exec_target = "PS"
-            raw_pred, final_label, conf_pct, class_probs = _infer_ps(F, name, gate, use_novelty_gate)
+            raw_pred, final_label, conf_pct, class_probs, ps_engine = _infer_ps(F, name, gate, use_novelty_gate)
         else:
             exec_target = "PL"
             dist = np.array([])
@@ -376,7 +432,7 @@ def infer_recording(sensor_values, model_name: str = "SNN", use_novelty_gate: bo
                 if name == "SNN":
                     return {"ok": False, "error": f"Akses PL (/dev/mem) ditolak: {perm_err}. Jalankan serial_ws.py dengan sudo."}
                 exec_target = "PS (fallback)"
-                raw_pred, final_label, conf_pct, class_probs = _infer_ps(F, name, gate, use_novelty_gate)
+                raw_pred, final_label, conf_pct, class_probs, ps_engine = _infer_ps(F, name, gate, use_novelty_gate)
 
         if final_label == "UNKNOWN":
             gas_confidences = {g: 0.0 for g in GAS_NAMES}
@@ -392,7 +448,7 @@ def infer_recording(sensor_values, model_name: str = "SNN", use_novelty_gate: bo
         latency_ms = round((time.monotonic() - started) * 1000.0, 2)
         res = {
             "ok": True,
-            "mode": "hw" if exec_target == "PL" else "sw",
+            "mode": "hw" if exec_target == "PL" else (ps_engine if "ps_engine" in locals() else "PY"),
             "model_used": name,
             "execution_target": exec_target,
             "available_models": list(AVAILABLE_MODELS),
