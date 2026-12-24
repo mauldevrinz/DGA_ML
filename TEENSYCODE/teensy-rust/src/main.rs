@@ -177,10 +177,6 @@ const PELTIER_PWM_RELOAD: i16 = (i16::MIN as i32 + PELTIER_PWM_PERIOD - 1) as i1
 const PELTIER_MAX_PCT: i16 = 100;
 const PELTIER_RAMP_STEP: i16 = 5;
 
-// Koreksi suhu chamber SHT30 (0x44) untuk kontrol PID dan keluaran SAMPLE.
-// Proteksi batas suhu tetap memakai pembacaan sebelum koreksi.
-const CHAMBER_TEMP_OFFSET_C: f32 = 1.0;
-
 // Batas suhu safety (pembacaan SHT30/SHT31 yang valid):
 //   suhu >= SAFETY_TEMP_MAX_C -> SAFETY_COOL (paksa mendinginkan, dibatasi PELTIER_MAX_PCT)
 //   suhu <= SAFETY_TEMP_MIN_C -> SAFETY_HEAT (paksa memanaskan, dibatasi PELTIER_MAX_PCT)
@@ -1592,7 +1588,6 @@ fn main() -> ! {
 
             // SHT30-D read
             let mut sht30_ok = false;
-            let mut sht30_temp_raw = 0.0;
             let mut sht30_temp = 0.0;
             let mut sht30_hum = 0.0;
             let mut sht_i2c = i2c_bus.acquire_i2c();
@@ -1611,9 +1606,7 @@ fn main() -> ! {
                         Ok(_) => {
                             let st = ((buf[0] as u32) << 8) | (buf[1] as u32);
                             let srh = ((buf[3] as u32) << 8) | (buf[4] as u32);
-                            sht30_temp_raw = -45.0 + 175.0 * (st as f32 / 65535.0);
-                            // Terapkan offset sekali, hanya setelah pembacaan I2C berhasil.
-                            sht30_temp = sht30_temp_raw + CHAMBER_TEMP_OFFSET_C;
+                            sht30_temp = -45.0 + 175.0 * (st as f32 / 65535.0);
                             sht30_hum = 100.0 * (srh as f32 / 65535.0);
                             sht30_ok = true;
                         },
@@ -1676,12 +1669,12 @@ fn main() -> ! {
 
             // SAFETY LOGIC: batas SAFETY_TEMP_MIN_C (0 C) .. SAFETY_TEMP_MAX_C (55 C),
             // diatur di konstanta dekat PELTIER_MAX_PCT.
-            if (sht31_ok && sht31_temp >= SAFETY_TEMP_MAX_C) || (sht30_ok && sht30_temp_raw >= SAFETY_TEMP_MAX_C) {
+            if (sht31_ok && sht31_temp >= SAFETY_TEMP_MAX_C) || (sht30_ok && sht30_temp >= SAFETY_TEMP_MAX_C) {
                 set_peltier_power(100); // Paksa pendinginan penuh
                 peltier_mode = "SAFETY_COOL";
                 let _ = p15.set_high(); // Fan ON
                 usb_println!("SAFETY: OVERHEAT! Forcing COOL.");
-            } else if (sht31_ok && sht31_temp <= SAFETY_TEMP_MIN_C) || (sht30_ok && sht30_temp_raw <= SAFETY_TEMP_MIN_C) {
+            } else if (sht31_ok && sht31_temp <= SAFETY_TEMP_MIN_C) || (sht30_ok && sht30_temp <= SAFETY_TEMP_MIN_C) {
                 set_peltier_power(-100); // Paksa pemanasan penuh
                 peltier_mode = "SAFETY_HEAT";
                 let _ = p15.set_high(); // Fan ON
@@ -1805,3 +1798,4 @@ fn ndir_ln_sqrt_approx(x: f32) -> f32 {
     // Return sqrt(x) = x * (1/sqrt(x))
     x * guess
 }
+
