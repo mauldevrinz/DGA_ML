@@ -24,6 +24,7 @@ const GAS_DISPLAY_LABELS = {
   C2H4: 'C₂H₄',
   CH4: 'CH₄',
   H2: 'H₂',
+  AIR: 'Air',
 };
 
 const FAULT_DISPLAY_NAMES = {
@@ -63,9 +64,10 @@ const formatPatternCoverageText = (fault, patternCoverage, gasSummary) => {
     return patternCoverage?.status || 'Insufficient reference data.';
   }
   const refText = refs.map((g) => GAS_DISPLAY_LABELS[g]).join(', ');
-  const supportedRefs = refs.filter((g) => (gasSummary?.[g]?.supported_count ?? 0) > 0);
+  const isSupported = (g) => Number(gasSummary?.[g]?.pattern_similarity_score ?? 0) > 0;
+  const supportedRefs = refs.filter(isSupported);
   const otherSupported = ['C2H2', 'C2H4', 'CH4', 'H2'].filter(
-    (g) => !refs.includes(g) && (gasSummary?.[g]?.supported_count ?? 0) > 0
+    (g) => !refs.includes(g) && isSupported(g)
   );
   const supportedText = supportedRefs.length
     ? ` (${supportedRefs.map((g) => GAS_DISPLAY_LABELS[g]).join(', ')})`
@@ -476,7 +478,7 @@ const Classification = () => {
                           </tr>
                         </thead>
                         <tbody>
-                          {['C2H2', 'C2H4', 'CH4', 'H2'].map((gas, idx) => {
+                          {['C2H2', 'C2H4', 'CH4', 'H2', 'AIR'].map((gas, idx) => {
                             const info = res.gas_pattern_summary?.[gas];
                             const score = info?.pattern_similarity_score;
                             const hasScore = score !== null && score !== undefined;
@@ -916,7 +918,7 @@ const Classification = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {['C2H2', 'C2H4', 'CH4', 'H2'].map((gas, idx) => {
+                  {['C2H2', 'C2H4', 'CH4', 'H2', 'AIR'].map((gas, idx) => {
                     const info = snnResult?.gas_pattern_summary?.[gas];
                     const score = info?.pattern_similarity_score;
                     const hasScore = score !== null && score !== undefined;

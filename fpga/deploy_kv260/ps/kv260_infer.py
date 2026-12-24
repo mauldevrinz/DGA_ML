@@ -77,7 +77,7 @@ def _get_gas_ref():
 
 def compute_sensor_patterns(feat_dict: dict, gas_ref: dict | None):
     """Compare per-channel R against empirical gas reference (P10, median, P90) vs AIR."""
-    target_gases = ("C2H2", "C2H4", "CH4", "H2")
+    target_gases = ("C2H2", "C2H4", "CH4", "H2", "AIR")
     if not gas_ref or "bounds" not in gas_ref:
         channels = [f"R{i}" for i in range(T.N_MOS) if f"R{i}" in feat_dict]
         summary = {
