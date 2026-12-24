@@ -22,23 +22,124 @@ use usbd_serial::{SerialPort, USB_CLASS_CDC};
 use ads1x1x::{Ads1x1x, ChannelSelection, SlaveAddr, FullScaleRange, DynamicOneShot};
 
 // ===================================================
-// INA226 - fungsi baca/tulis register (generik, bisa dipakai untuk
-// proxy shared-bus apa pun yang mengimplementasikan trait i2c terkait)
-// ===================================================
+// INA226 pada I2C1. Semua array memakai urutan [INA1, INA2].
+// Kedua IC mengukur shunt dan bus secara kontinu, masing-masing 1,1 ms.
+// INA1 (0x41, aktuator) merata-ratakan 128 pasang konversi, sekitar 281,6 ms.
+// INA2 (0x40, sensor dan MCU) merata-ratakan 256 pasang, sekitar 563,2 ms.
+// Ini periode pembaruan register. Interval pengiriman SAMPLE mengikuti loop akuisisi.
+const INA226_CONFIG: [u16; 2] = [0x4927, 0x4B27];
+const INA226_REG_CONFIG: u8 = 0x00;
+const INA226_REG_BUS: u8 = 0x02;
+const INA226_REG_CURRENT: u8 = 0x04;
+const INA226_REG_CALIB: u8 = 0x05;
+const INA226_REG_MASK_ENABLE: u8 = 0x06;
+const INA226_CAL_VALUE: u16 = 2048;
+const INA226_READY: u16 = 1 << 3;
+const INA226_OVERFLOW: u16 = 1 << 2;
+// Parser SAMPLE memerlukan angka hingga. Jika data satu kanal tidak valid,
+// tegangan, arus, dan daya kanal itu semuanya dikirim sebagai -1.
+// Abaikan ketiga nilai tersebut saat menghitung statistik. Nol tetap sah.
+const INA226_INVALID: f32 = -1.0;
+
+// Kalibrasi kandidat berdasarkan perbandingan dengan Hantek.
+// INA1: koefisien lama dibagi 1,0643 untuk mengoreksi bias rerata lima uji.
+// INA2: offset lama ditambah 30,05 mA berdasarkan bagian awal uji 4410.
+// Validasi kembali pada beban independen setelah pemrograman Teensy.
+const INA226_CURRENT_LSB: f32 = 0.0005;
+const INA226_CURRENT_GAIN: [f32; 2] = [0.70572, 1.0];
+const INA226_CURRENT_OFFSET_A: [f32; 2] = [-0.01043, -0.25715];
+const INA2_ALPHA: f32 = 0.2;
+
+// Masukan berupa hitungan register bertanda. Keluaran dalam ampere.
+// INA1 langsung mengikuti hasil averaging IC. EMA hanya berlaku pada INA2.
+// Sampel valid pertama setelah reset menjadi nilai awal EMA.
+fn ina_current_a(i: usize, raw: i16, ema: &mut Option<f32>) -> f32 {
+    let amps = raw as f32 * INA226_CURRENT_LSB;
+    let calibrated = (amps * INA226_CURRENT_GAIN[i] + INA226_CURRENT_OFFSET_A[i]).max(0.0);
+    if i == 0 {
+        return calibrated;
+    }
+    let filtered = match *ema {
+        Some(previous) => previous + INA2_ALPHA * (calibrated - previous),
+        None => calibrated,
+    };
+    *ema = Some(filtered);
+    filtered
+}
+
+// Setiap transaksi tulis atau baca dicoba maksimal tiga kali.
+
+// Jika seluruh percobaan gagal, kembalikan galat I2C terakhir.
 fn ina226_write<I2C>(i2c: &mut I2C, addr: u8, reg: u8, value: u16)
+    -> Result<(), I2C::Error>
 where
     I2C: embedded_hal::blocking::i2c::Write,
 {
-    let _ = i2c.write(addr, &[reg, (value >> 8) as u8, (value & 0xFF) as u8]);
+    let [hi, lo] = value.to_be_bytes();
+    let data = [reg, hi, lo];
+    for _ in 0..2 {
+        if i2c.write(addr, &data).is_ok() {
+            return Ok(());
+        }
+    }
+    i2c.write(addr, &data)
 }
 
-fn ina226_read<I2C>(i2c: &mut I2C, addr: u8, reg: u8) -> u16
+// Register INA226 mengirim byte paling signifikan terlebih dahulu.
+fn ina226_read<I2C>(i2c: &mut I2C, addr: u8, reg: u8) -> Result<u16, I2C::Error>
 where
     I2C: embedded_hal::blocking::i2c::WriteRead,
 {
     let mut buf = [0u8; 2];
-    let _ = i2c.write_read(addr, &[reg], &mut buf);
-    ((buf[0] as u16) << 8) | (buf[1] as u16)
+    for _ in 0..2 {
+        if i2c.write_read(addr, &[reg], &mut buf).is_ok() {
+            return Ok(u16::from_be_bytes(buf));
+        }
+    }
+    i2c.write_read(addr, &[reg], &mut buf)?;
+    Ok(u16::from_be_bytes(buf))
+}
+
+// Verifikasi CONFIG dan CAL untuk mendeteksi reset atau kegagalan komunikasi.
+fn ina226_verified<I2C>(i2c: &mut I2C, addr: u8, config: u16) -> bool
+where
+    I2C: embedded_hal::blocking::i2c::WriteRead,
+{
+    ina226_read(i2c, addr, INA226_REG_CONFIG).ok() == Some(config)
+        && ina226_read(i2c, addr, INA226_REG_CALIB).ok() == Some(INA226_CAL_VALUE)
+}
+
+fn ina226_init<I2C>(i2c: &mut I2C, addr: u8, config: u16) -> bool
+where
+    I2C: embedded_hal::blocking::i2c::Write + embedded_hal::blocking::i2c::WriteRead,
+{
+    // Tulis CAL sebelum CONFIG agar konversi baru memakai kalibrasi yang benar.
+    ina226_write(i2c, addr, INA226_REG_CALIB, INA226_CAL_VALUE).is_ok()
+        && ina226_write(i2c, addr, INA226_REG_CONFIG, config).is_ok()
+        && ina226_verified(i2c, addr, config)
+}
+
+fn ina226_sample<I2C>(i2c: &mut I2C, addr: u8, config: u16) -> Option<(u16, i16)>
+where
+    I2C: embedded_hal::blocking::i2c::Write + embedded_hal::blocking::i2c::WriteRead,
+{
+    // Jika verifikasi gagal, atur ulang hanya kanal yang bermasalah.
+    if !ina226_verified(i2c, addr, config) {
+        if !ina226_init(i2c, addr, config) {
+            return None;
+        }
+        // Setelah inisialisasi ulang, tunggu siklus berikutnya untuk membaca hasil baru.
+        return None;
+    }
+    // Membaca Mask/Enable menghapus flag CVRF (bit 3).
+    // Lewati sampel jika konversi belum selesai atau terjadi overflow (bit 2).
+    let status = ina226_read(i2c, addr, INA226_REG_MASK_ENABLE).ok()?;
+    if status & INA226_READY == 0 || status & INA226_OVERFLOW != 0 {
+        return None;
+    }
+    let bus = ina226_read(i2c, addr, INA226_REG_BUS).ok()?;
+    let current = ina226_read(i2c, addr, INA226_REG_CURRENT).ok()? as i16;
+    Some((bus, current))
 }
 
 // ===================================================
@@ -75,6 +176,10 @@ const PELTIER_PWM_PERIOD: i32 = 10000;
 const PELTIER_PWM_RELOAD: i16 = (i16::MIN as i32 + PELTIER_PWM_PERIOD - 1) as i16;
 const PELTIER_MAX_PCT: i16 = 100;
 const PELTIER_RAMP_STEP: i16 = 5;
+
+// Koreksi suhu chamber SHT30 (0x44) untuk kontrol PID dan keluaran SAMPLE.
+// Proteksi batas suhu tetap memakai pembacaan sebelum koreksi.
+const CHAMBER_TEMP_OFFSET_C: f32 = 1.0;
 
 // Batas suhu safety (pembacaan SHT30/SHT31 yang valid):
 //   suhu >= SAFETY_TEMP_MAX_C -> SAFETY_COOL (paksa mendinginkan, dibatasi PELTIER_MAX_PCT)
@@ -1149,6 +1254,7 @@ fn main() -> ! {
     // ADS2: 8=tgs2600, 9=tgs2611, 10=tgs2610, 11=tgs822
     // ADS3: 12=tgs813, 13=mq9
     let mut mox_filters = [NdirEma::new(MOX_EMA_ALPHA); 14];
+    mox_filters[10] = NdirEma::new(0.02); // Extra low-pass EMA filter specifically for TGS2610 ripple
 
     // ===================================================
     // SYSTEM LED
@@ -1193,58 +1299,16 @@ fn main() -> ! {
     // SHT31 (bus i2c1) - pin ADDR di-jumper ke VCC => alamat 0x45
     const SHT31_ADDR: u8 = 0x45;
 
-    // INA226 (sensor arus, bus i2c1) - alamat dikonfirmasi lewat I2C scan
-    // (lihat "I2C1 scan" di log), bukan cuma asumsi posisi jumper:
-    //   - INA226 #1: alamat 0x41 (jumper A0 -> VCC, A1 -> GND) - mengukur
-    //     arus & tegangan AKTUATOR, pakai shunt R005, arus ~4-5 A.
-    //   - INA226 #2: alamat 0x40 (non-jumper / default) - mengukur arus &
-    //     tegangan suplai SENSOR + MIKROKONTROLLER (bukan aktuator).
-    //     Sebelumnya kode salah nembak ke 0x44, alamat yang di scan
-    //     ternyata KOSONG (tidak ada device di sana), jadi jalur ini
-    //     tidak pernah terbaca sama sekali sebelum diperbaiki.
+    // Pemetaan sensor INA226 pada I2C1
+    // Indeks 0 / INA1 / 0x41 mengukur suplai aktuator (A0 ke VCC, A1 ke GND).
+    // Indeks 1 / INA2 / 0x40 mengukur suplai sensor dan MCU (A0 dan A1 ke GND).
+    // Pertahankan urutan ini pada konfigurasi, kalibrasi, dan keluaran SAMPLE.
     const INA226_ADDR: [u8; 2] = [0x41, 0x40];
 
-    const INA226_REG_CONFIG: u8 = 0x00;
-    const INA226_REG_BUS: u8 = 0x02;
-    const INA226_REG_CURRENT: u8 = 0x04;
-    const INA226_REG_CALIB: u8 = 0x05;
-
-    // Shunt resistor sudah diganti dari 0.1 ohm (R100) menjadi 0.005 ohm (R005).
-    // Arus terukur di lapangan sekitar 4-5 A, jadi CURRENT_LSB dinaikkan ke
-    // 500 uA/bit (dari semula 100 uA/bit) supaya register current 16-bit
-    // (maks +-32767 count) tidak overflow/clip sebelum sempat merepresentasikan
-    // arus sebenarnya. Kalau shunt/rentang arus diganti lagi, hitung ulang:
-    //   CAL = 0.00512 / (CURRENT_LSB * R_SHUNT)
-    //       = 0.00512 / (0.0005 * 0.005) = 2048
-    // Rentang maksimum sekarang: 32767 * 0.0005 A = ~16.38 A, persis mendekati
-    // batas saturasi tegangan shunt R005 sendiri (+-81.92 mV / 0.005 ohm =
-    // +-16.38 A), jadi keduanya sudah sinkron.
-    const INA226_CURRENT_LSB: f32 = 0.0005; // 500 uA / bit
-
-    // ---------------------------------------------------------------
-    // KALIBRASI 2-TITIK (gain + offset), hasil regresi linear.
-    //
-    // INA226 #1 (index 0, addr 0x41) = sensor arus AKTUATOR.
-    // Regresi terbaru (Percobaan 3, menggantikan Percobaan 2 karena
-    // titik ukur multimeter berubah sedikit dari sesi sebelumnya):
-    //   Idle          : raw ~2225 mA, multimeter 1672 mA
-    //   Purging       : raw ~2237 mA, multimeter 1657 mA
-    //   Inject PWM 20%: raw ~1301 mA, multimeter  985 mA
-    //   Inject PWM 40%: raw ~1352 mA, multimeter  986 mA
-    // Regresi: raw ≈ 1.3312 * arus_asli + 0.01476 (A)
-    // Dibalik: arus_asli ≈ 0.7511 * raw - 0.0111 (A)
-    // current_terkoreksi = current_uncalibrated * GAIN + OFFSET_A
-    //
-    // INA226 #2 (index 1, addr 0x40, sensor+MCU):
-    // Rata-rata sensor raw: 905.6 mA
-    // Rata-rata multimeter: 618.4 mA
-    // Arus aktual sangat stabil, jadi kita gunakan kalibrasi offset murni.
-    // Offset = 618.4 - 905.6 = -287.2 mA (-0.2872 A)
-    // ---------------------------------------------------------------
-    const INA226_CURRENT_GAIN:     [f32; 2] = [0.7511,  1.0];
-    const INA226_CURRENT_OFFSET_A: [f32; 2] = [-0.0111, -0.2872];
-
-    const INA226_CAL_VALUE: u16 = 2048;
+    // Kedua kanal menggunakan skala 0,5 mA per hitungan dengan asumsi shunt R005.
+    // CAL = 0,00512 / (0,0005 A × 0,005 ohm) = 2048.
+    // Rentang register bertanda sekitar ±16,38 A sebelum koreksi perangkat lunak.
+    // Jika shunt berubah, hitung ulang CURRENT_LSB dan CAL untuk kanal terkait.
     const INA226_BUS_LSB: f32 = 0.00125; // 1.25 mV / bit (tetap, sesuai datasheet)
 
     let mut ina226_i2c = i2c1_bus.acquire_i2c();
@@ -1261,14 +1325,11 @@ fn main() -> ! {
         }
     }
 
+// ina226_ok hanya untuk laporan awal. Setiap kanal diperiksa lagi saat akuisisi.
     let mut ina226_ok = [false; 2];
     for i in 0..2 {
         let addr = INA226_ADDR[i];
-        // Mode continuous shunt+bus, averaging 1x, conversion time 1.1ms (nilai default POR)
-        ina226_write(&mut ina226_i2c, addr, INA226_REG_CONFIG, 0x4127);
-        ina226_write(&mut ina226_i2c, addr, INA226_REG_CALIB, INA226_CAL_VALUE);
-        my_usb_delay_ms!(2);
-        ina226_ok[i] = ina226_read(&mut ina226_i2c, addr, INA226_REG_CALIB) == INA226_CAL_VALUE;
+        ina226_ok[i] = ina226_init(&mut ina226_i2c, addr, INA226_CONFIG[i]);
     }
 
     macro_rules! select_pca {
@@ -1397,6 +1458,8 @@ fn main() -> ! {
         nb::block!(adc.read(ch)).unwrap_or(0)
     };
 
+    let mut ina2_ema: Option<f32> = None;
+    let mut ina2_cycle: u16 = cycle_number;
     let mut sample_sequence: u32 = 0;
     loop {
         // NDIR CYCLE — one ON/OFF pair per loop iteration
@@ -1529,6 +1592,7 @@ fn main() -> ! {
 
             // SHT30-D read
             let mut sht30_ok = false;
+            let mut sht30_temp_raw = 0.0;
             let mut sht30_temp = 0.0;
             let mut sht30_hum = 0.0;
             let mut sht_i2c = i2c_bus.acquire_i2c();
@@ -1547,7 +1611,9 @@ fn main() -> ! {
                         Ok(_) => {
                             let st = ((buf[0] as u32) << 8) | (buf[1] as u32);
                             let srh = ((buf[3] as u32) << 8) | (buf[4] as u32);
-                            sht30_temp = -45.0 + 175.0 * (st as f32 / 65535.0);
+                            sht30_temp_raw = -45.0 + 175.0 * (st as f32 / 65535.0);
+                            // Terapkan offset sekali, hanya setelah pembacaan I2C berhasil.
+                            sht30_temp = sht30_temp_raw + CHAMBER_TEMP_OFFSET_C;
                             sht30_hum = 100.0 * (srh as f32 / 65535.0);
                             sht30_ok = true;
                         },
@@ -1610,12 +1676,12 @@ fn main() -> ! {
 
             // SAFETY LOGIC: batas SAFETY_TEMP_MIN_C (0 C) .. SAFETY_TEMP_MAX_C (55 C),
             // diatur di konstanta dekat PELTIER_MAX_PCT.
-            if (sht31_ok && sht31_temp >= SAFETY_TEMP_MAX_C) || (sht30_ok && sht30_temp >= SAFETY_TEMP_MAX_C) {
+            if (sht31_ok && sht31_temp >= SAFETY_TEMP_MAX_C) || (sht30_ok && sht30_temp_raw >= SAFETY_TEMP_MAX_C) {
                 set_peltier_power(100); // Paksa pendinginan penuh
                 peltier_mode = "SAFETY_COOL";
                 let _ = p15.set_high(); // Fan ON
                 usb_println!("SAFETY: OVERHEAT! Forcing COOL.");
-            } else if (sht31_ok && sht31_temp <= SAFETY_TEMP_MIN_C) || (sht30_ok && sht30_temp <= SAFETY_TEMP_MIN_C) {
+            } else if (sht31_ok && sht31_temp <= SAFETY_TEMP_MIN_C) || (sht30_ok && sht30_temp_raw <= SAFETY_TEMP_MIN_C) {
                 set_peltier_power(-100); // Paksa pemanasan penuh
                 peltier_mode = "SAFETY_HEAT";
                 let _ = p15.set_high(); // Fan ON
@@ -1629,31 +1695,34 @@ fn main() -> ! {
                 let _ = p15.set_high(); // Fan ON
             }
 
-            // INA226 read (bus i2c1, 2x sensor arus)
-            let mut ina_vbus = [0.0f32; 2];
-            let mut ina_current_ma = [0.0f32; 2];
-            let mut ina_power = [0.0f32; 2];
+            // Pisahkan riwayat INA2 saat nomor siklus berubah.
+            if ina2_cycle != cycle_number {
+                ina2_cycle = cycle_number;
+                ina2_ema = None;
+            }
+            // Siklus NDIR sudah memberi waktu untuk konversi. CVRF menentukan kesiapan data.
+            // Nilai -1 dipertahankan hanya untuk kanal yang gagal atau belum siap.
+            let mut ina_vbus = [INA226_INVALID; 2];
+            let mut ina_current_ma = [INA226_INVALID; 2];
+            let mut ina_power = [INA226_INVALID; 2];
             for i in 0..2 {
-                if !ina226_ok[i] {
-                    continue;
-                }
-                let addr = INA226_ADDR[i];
-                let bus_raw = ina226_read(&mut ina226_i2c, addr, INA226_REG_BUS);
-                let current_raw = ina226_read(&mut ina226_i2c, addr, INA226_REG_CURRENT) as i16;
+                // Coba lagi setiap siklus, termasuk untuk kanal yang tidak terdeteksi saat awal.
+                let (bus_raw, current_raw) = match ina226_sample(
+                    &mut ina226_i2c, INA226_ADDR[i], INA226_CONFIG[i],
+                ) {
+                    Some(pair) => pair,
+                    None => {
+                        // Jangan campurkan penanda -1 ke EMA.
+                        if i == 1 {
+                            ina2_ema = None;
+                        }
+                        continue;
+                    }
+                };
 
                 let bus_voltage = bus_raw as f32 * INA226_BUS_LSB;
-                let current_uncalibrated = current_raw as f32 * INA226_CURRENT_LSB;
-                // Kalibrasi 2-titik: gain dulu, baru offset ditambahkan
-                // (lihat catatan di deklarasi INA226_CURRENT_GAIN/OFFSET_A di atas).
-                let mut current = current_uncalibrated * INA226_CURRENT_GAIN[i] + INA226_CURRENT_OFFSET_A[i];
-                
-                // Mencegah nilai minus akibat kalibrasi offset saat tidak ada arus
-                if current < 0.0 {
-                    current = 0.0;
-                }
-                
-                // Hitung power secara manual menggunakan arus yang sudah dikalibrasi
-                // karena power_raw dari IC belum memperhitungkan offset software ini
+                let current = ina_current_a(i, current_raw, &mut ina2_ema);
+                // Daya firmware memakai arus keluaran yang sama dengan telemetri.
                 let power = current * bus_voltage;
                 ina_vbus[i] = bus_voltage;
                 ina_current_ma[i] = current * 1000.0;
