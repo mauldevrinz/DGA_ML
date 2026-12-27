@@ -41,13 +41,15 @@ const INA226_OVERFLOW: u16 = 1 << 2;
 // Abaikan ketiga nilai tersebut saat menghitung statistik. Nol tetap sah.
 const INA226_INVALID: f32 = -1.0;
 
-// Kalibrasi kandidat berdasarkan perbandingan dengan Hantek.
-// INA1: koefisien lama dibagi 1,0643 untuk mengoreksi bias rerata lima uji.
-// INA2: offset lama ditambah 30,05 mA berdasarkan bagian awal uji 4410.
-// Validasi kembali pada beban independen setelah pemrograman Teensy.
+// Kandidat kalibrasi multimeter, urutan kanal [INA1, INA2].
+// INA1: regresi 21 pasangan Tabel 4.5, acuan = gain * sensor + offset.
+// INA2: Tabel 4.6, gain tetap 1 dan offset (618,4 - 905,6) mA.
+// Asumsi uji: kolom sensor BEFORE setara dengan raw * LSB tanpa koreksi.
+// Jika BEFORE sudah dikoreksi, verifikasi koefisien tahap awal sebelum
+// memakai hasil ini. Uji ulang pada beban independen tanpa koreksi Hantek.
 const INA226_CURRENT_LSB: f32 = 0.0005;
-const INA226_CURRENT_GAIN: [f32; 2] = [0.70572, 1.0];
-const INA226_CURRENT_OFFSET_A: [f32; 2] = [-0.01043, -0.25715];
+const INA226_CURRENT_GAIN: [f32; 2] = [0.76232564, 1.0];
+const INA226_CURRENT_OFFSET_A: [f32; 2] = [-0.02196926, -0.2872];
 const INA2_ALPHA: f32 = 0.2;
 
 // Masukan berupa hitungan register bertanda. Keluaran dalam ampere.
@@ -1798,4 +1800,3 @@ fn ndir_ln_sqrt_approx(x: f32) -> f32 {
     // Return sqrt(x) = x * (1/sqrt(x))
     x * guess
 }
-
