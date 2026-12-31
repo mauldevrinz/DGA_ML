@@ -1,0 +1,49 @@
+# Konfigurasi beku reanalisis DGA E-Nose V2 (ditetapkan sebelum optimasi model)
+run_id: run_001
+seed: 42
+seeds_snn: [42, 43, 44]
+threads: 1
+n_mos: 14
+tasks:
+  gas:   {dir: Dissolved_Gas, classes: [AIR, C2H2, C2H4, CH4, H2], sp: [17, 25, 30, 40, 50], pwm: [20, 50, 70, 100], cycles_per_cell: 10}
+  fault: {dir: Fault_Gas,     classes: [N, D1, T1], sp: [20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40], pwm: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100], cycles_per_cell: 1}
+qc: {min_rows: 200}
+features:
+  skip_rows: 10
+  median_win: 5
+  base_frac: 0.10      # n_B = max(3, floor(0.10 n))
+  steady_frac: 0.30    # n_S = max(3, ceil(0.30 n))
+  eps: 1.0e-6
+selector: {sat_mv: 3050, flat_spread: 0.01, eps: 1.0e-9}
+warmup: {primary: none, hist_idle_min: 60, hist_records: 3}   # heuristik historis hanya sensitivitas
+split:
+  holdout_fraction: 0.20
+  outer_folds: 5
+  inner_folds: 3
+  group: cond            # SP x PWM lintas seluruh kelas
+snn:
+  grid: {hidden: [8, 16, 32], n_layers: [1, 2], steps: [4, 8]}
+  beta: 0.9
+  theta: 1.0
+  lr: 0.005
+  weight_decay: 0.001
+  dropout: 0.1
+  noise_std: 0.05
+  label_smoothing: 0.05
+  batch_size: 128
+  max_epochs: 300
+  patience: 25
+  es_fraction: 0.15      # validasi early stopping berbasis grup
+  min_epochs: 5
+  fallback_epochs: 150   # dipakai hanya bila grup tidak cukup untuk early stopping berbasis grup
+rf:   {grid: {n_estimators: [50, 100], max_depth: [6, 10]}, class_weight: null}
+svm:  {grid: {C: [1, 10, 100], gamma: [scale, 0.01]}}
+ridge: {grid: {alpha: [0.1, 1, 10]}}
+ensemble: {svm_C: 10, svm_gamma: scale, lr_C: 1.0, lr_max_iter: 3000, et_trees: 100, et_depth: 10, weights: [1, 1, 1]}
+gate:
+  primary_quantile: 0.95
+  quantiles: [0.95, 0.975, 0.99]
+  hist_factor: 1.5
+  cal_fraction: 0.20
+reject_conf: 0.70
+roc_grid: 101
