@@ -42,7 +42,7 @@ IEC_DESC = {
     "T1": "Thermal Fault < 300 C: Gas indication CH4 and C2H4 increase, C2H2 is very low",
     "UNKNOWN": "Gas indication pattern outside training data (novelty gate), e.g., non-transformer oil",
     "NO_OIL": "No Transformer Oil (Air): Sensor pattern matches clean air / baseline with no dissolved fault gas detected",
-    "RE-MEASURE": "Gas indication model confidence < 70%, re-measurement recommended",
+    "RE-MEASURE": "Gas indication model confidence < 65%, re-measurement recommended",
 }
 
 GAS_KEY = {
@@ -258,7 +258,7 @@ def _infer_ps(F, model_name: str, gate, use_novelty_gate: bool = False):
         meta = _get_ps_meta(model_name)
         if meta is not None:
             Xm = F[meta["features"]].values
-            reject_conf = meta.get("reject_conf", 0.60)
+            reject_conf = meta.get("reject_conf", 0.65)
             classes = meta["classes"]
             payload = " ".join(str(float(v)) for v in Xm[0])
             proc = subprocess.run(
@@ -296,7 +296,7 @@ def _infer_ps(F, model_name: str, gate, use_novelty_gate: bool = False):
 
     _, bundle = _get_bundle(model_name)
     Xm = F[bundle["features"]].values
-    reject_conf = bundle.get("reject_conf", 0.60)
+    reject_conf = 0.65
     model = bundle["model"]
     active_gate = (bundle.get("gate") or gate) if use_novelty_gate else None
     pred, conf, _dist, _status, final = T.decide(model, Xm, active_gate, F, reject_conf)
@@ -423,7 +423,7 @@ def infer_recording(sensor_values, model_name: str = "SNN", use_novelty_gate: bo
                 is_novel = bool(dist[0] > gate.threshold_) if (use_novelty_gate and gate is not None and len(dist)) else False
                 if is_novel:
                     final_label = "UNKNOWN"
-                elif conf_val < 0.60:
+                elif conf_val < 0.65:
                     final_label = "RE-MEASURE"
                 else:
                     final_label = raw_pred

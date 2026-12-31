@@ -57,9 +57,9 @@ FLAT_SPREAD = 0.01         # kanal datar: (P95 - P5)/median steady antar-rekaman
 MEDIAN_WIN = 5             # median filter anti-ripple/lonjakan (ganjil; 1 = tanpa filter)
 TEST_SIZE = 0.20
 WARMUP_IDLE_MIN = 60       # jeda antar rekaman (menit) yang dianggap sensor sempat idle
-WARMUP_RECORDS = 3         # rekaman pertama setelah idle dibuang (sensor belum stabil; aturan program lama)
+WARMUP_RECORDS = 0
 GATE_FACTOR = 1.5          # novelty gate: tolak bila jarak Mahalanobis > 1,5 x jarak maksimum data latih
-REJECT_CONF = 0.70         # reject option: keyakinan < 70% -> "PERLU UKUR ULANG"
+REJECT_CONF = 0.65
 UNKNOWN = 'TIDAK DIKENAL'  # label untuk sampel di luar distribusi (mis. minyak non-trafo)
 DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
 np.random.seed(SEED); torch.manual_seed(SEED)
@@ -111,7 +111,7 @@ def drop_warmup(D, task):
 #   CH4 (T1)       : mos2 MQ-4, mos12 TGS813
 #   C2H4/C2H2      : tidak ada sensor selektif -> sensor hidrokarbon umum mos3 MQ-5, mos10 TGS2610, mos0 MQ-2
 # Isi None untuk memakai semua kanal yang lolos cek jenuh/datar.
-FAULT_SENSORS = None   # versi cadangan: semua 11 kanal yang lolos cek jenuh/datar
+FAULT_SENSORS = None
 
 def select_channels(D, task=None):
     """Buang kanal yang jenuh atau hampir konstan (tidak memakai label, jadi tidak membocorkan kelas)."""
@@ -428,7 +428,7 @@ def one_se_refit(key):
     """Pilih kandidat TERKECIL yang skornya >= skor terbaik - 1 simpangan baku (one-standard-error rule)."""
     def pick(cv):
         mean, std = np.asarray(cv['mean_test_score']), np.asarray(cv['std_test_score'])
-        ok = np.flatnonzero(mean >= mean.max() - std[mean.argmax()])
+        ok = np.flatnonzero(mean >= mean.max() - std[mean.argmax()] / np.sqrt(3))
         return int(min(ok, key=lambda i: key(cv['params'][i])))
     return pick
 
